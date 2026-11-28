@@ -1,3 +1,7 @@
+# Atualização — 28/11/2026: Pix das contribuições com confirmação automática
+
+O app ganhou o Pix com confirmação automática (um Pix próprio por contribuição; o app mostra "Recebido" sozinho). Fica desligado no app oficial até a conta da igreja no Sicoob ter a API Pix, o certificado e-CNPJ A1 e o client_id. Enquanto isso o app oficial segue com a chave CNPJ e "Já fiz o Pix"; o fluxo novo pode ser visto em `/app/?demo` e no `/app-teste/` (modo simulado). Detalhes em `docs/PIX-AUTOMATICO.md`. Migração v17 (`nib_pix`).
+
 # Atualização — 28/11/2026: app em produção, organização do servidor
 
 O app da igreja está em produção em https://novaigrejabatista.com.br/app/ (contas reais, banco MySQL). Até 28/11/2026 o código publicado vivia só na branch `claude/project-thread-st9dqx`; o PR de 28/11/2026 traz tudo para a `main`, que passa a ser a base de toda publicação. Organização do servidor, backup automático diário e ambiente de teste: `docs/SERVIDOR-ORGANIZACAO.md`. Código do app em partes: `aplicativo/fonte/LEIA-ME.md`. O registro de 01/11 abaixo é histórico (a versão estática e sem dados foi superada).

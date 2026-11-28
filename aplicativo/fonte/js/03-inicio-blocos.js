@@ -40,15 +40,108 @@
     const prev = ({valor:'finalidade', confirmar:'valor', pix: PUBLIC ? 'valor' : 'confirmar'})[state.giftStep || 'finalidade'];
     return prev ? `<button type="button" class="button-back gift-back" data-gift-step="${prev}">${backArrow}<span>Voltar</span></button>` : '';
   }
+  // ---------- Pix com confirmação automática (pedido de Hilton, 28/11/2026) ----------
+  // Cada contribuição ganha um Pix próprio. O app confere sozinho se foi pago: a cada 4 s com a tela aberta
+  // e na hora em que a pessoa volta do app do banco. Sem o modo automático no servidor, fica o fluxo antigo ("Já fiz o Pix").
+  // Na demonstração (?demo) tudo é simulado no próprio aparelho.
+  const PIX_KEY = 'nib-pix-aberto', PIX_LATE = 180000;
+  let pixTimer = 0, pixBusy = false;
+  const pixTouch = () => { try { return matchMedia('(pointer:coarse)').matches || innerWidth < 700; } catch (_) { return true; } };
+  const pixHour = iso => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Porto_Velho', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+  const pixSave = () => { try { const p = state.giftPix; if (p && p.status === 'ativa') localStorage.setItem(PIX_KEY, JSON.stringify({ pix: p, gift: state.gift, amount: state.giftAmount, demo: !PUBLIC })); else localStorage.removeItem(PIX_KEY); } catch (_) {} };
+  // Volta para o Pix em aberto quando a pessoa reabre o app (ou a tela) antes de ver a confirmação.
+  function pixRestore() {
+    if (state.giftPix || state.giftLoading) return;
+    let s = null; try { s = JSON.parse(localStorage.getItem(PIX_KEY) || 'null'); } catch (_) {}
+    if (!s || !s.pix || !!s.demo === PUBLIC || new Date(s.pix.expira_em).getTime() + 120000 < Date.now()) { if (s) try { localStorage.removeItem(PIX_KEY); } catch (_) {} return; }
+    state.giftPix = s.pix; state.gift = s.gift; state.giftAmount = s.amount; state.giftCode = s.pix.codigo; state.giftStep = 'pix';
+    setTimeout(pixCheck, 50);
+  }
+  function pixFallback() { state.giftPix = null; state.giftCode = NibPix.brCode({ amount: state.giftAmount, description: ({'Dízimo':'Dizimo','Oferta':'Oferta','Campanha':'Campanha Obra do Templo'})[state.gift], txid: ({'Dízimo':'DIZ','Oferta':'OFE','Campanha':'OBRA'})[state.gift] + NibDaily.dayKey(new Date()).replace(/-/g,'') + Math.random().toString(36).slice(2,8) }); }
+  async function pixStart() {
+    clearTimeout(pixTimer); state.giftStep = 'pix'; state.giftPix = null; state.giftLate = false;
+    if (!PUBLIC) { // demonstração: Pix fictício, pago com o botão de simular
+      pixFallback(); state.giftPix = { txid: 'DEMO' + Date.now().toString(36).toUpperCase(), tipo: state.gift, valor: state.giftAmount, status: 'ativa', codigo: state.giftCode, expira_em: new Date(Date.now() + 1800e3).toISOString(), pago_em: null, simulado: true, demo: true, criado: Date.now() };
+      pixSave(); return;
+    }
+    if (!(window.NibConta && NibConta.available())) { pixFallback(); return; }
+    state.giftLoading = true; show('generosidade', false, false);
+    try {
+      const d = await NibConta.pix('criar', { tipo: state.gift, valor: state.giftAmount });
+      if (d.automatico && d.pix && d.pix.codigo) { state.giftPix = Object.assign({ criado: Date.now() }, d.pix); state.giftCode = d.pix.codigo; pixSave(); }
+      else pixFallback();
+    } catch (_) { pixFallback(); }
+    state.giftLoading = false;
+  }
+  function pixApply(p) {
+    const old = state.giftPix; if (!old || old.txid !== p.txid) return;
+    state.giftPix = Object.assign({}, old, p, { codigo: p.codigo || old.codigo });
+    if (p.status === 'ativa') { pixSave(); return; }
+    pixSave();
+    if (p.status === 'paga') {
+      state.giftStep = 'recebido'; state.giftLate = false;
+      if (!PUBLIC) { const day = NibDaily.dayKey(new Date()); state.history.push({ day, type: state.gift, amount: state.giftAmount, status: 'ok', app: true, txid: p.txid }); admin.addAppPix({ day, type: state.gift, amount: state.giftAmount, txid: p.txid }); }
+      try { if (navigator.vibrate) navigator.vibrate(60); } catch (_) {}
+    }
+    if (state.view === 'generosidade') { show('generosidade', false, false); const t = content.querySelector('#gift-step-title'); if (t) t.focus({ preventScroll: true }); }
+    if (p.status === 'paga') srStatus.textContent = 'Pagamento recebido. Obrigado pela sua generosidade!';
+  }
+  async function pixCheck() {
+    clearTimeout(pixTimer);
+    const p = state.giftPix; if (!p || p.status !== 'ativa' || pixBusy) return;
+    if (p.demo) { if (new Date(p.expira_em).getTime() < Date.now()) pixApply(Object.assign({}, p, { status: 'expirada' })); else pixWatch(); return; }
+    pixBusy = true;
+    try { const d = await NibConta.pix('status&txid=' + encodeURIComponent(p.txid)); pixApply(d.pix); } catch (_) {}
+    pixBusy = false; pixWatch();
+  }
+  // Chamado depois de cada tela: agenda a próxima conferência só enquanto o Pix está aberto e visível.
+  function pixWatch() {
+    clearTimeout(pixTimer);
+    const p = state.giftPix; if (!p || p.status !== 'ativa' || state.giftStep !== 'pix' || state.view !== 'generosidade' || document.hidden) return;
+    const late = content.querySelector('.pix-late'); if (late && Date.now() - (p.criado || Date.now()) > PIX_LATE) { late.hidden = false; state.giftLate = true; }
+    pixTimer = setTimeout(pixCheck, p.demo ? 1500 : 4000);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && state.giftPix && state.giftPix.status === 'ativa') pixCheck(); });
+  async function pixSimulate() {
+    const p = state.giftPix; if (!p || p.status !== 'ativa') return;
+    if (p.demo) { pixApply(Object.assign({}, p, { status: 'paga', pago_em: new Date().toISOString() })); return; }
+    try { const d = await NibConta.pix('simular', { txid: p.txid }); pixApply(d.pix); } catch (e) { announce(e.message, 'warning'); }
+  }
+  function pixAutoStep(title, summary) {
+    const p = state.giftPix, touch = pixTouch();
+    if (p.status === 'expirada') return `${title('Este Pix expirou', 'O código vale 30 minutos. Gere outro com o mesmo valor, é só um toque.')}${summary()}<div class="form-actions gift-actions"><button type="button" class="action primary" data-pix-novo="1">Gerar novo Pix</button><button type="button" data-gift-step="valor">Mudar o valor</button></div>`;
+    const copy = `<button type="button" class="action ${touch ? 'primary' : ''} pix-copy-main" id="pix-copy-main">Copiar código Pix</button>`;
+    const qr = `<figure class="pix-qr-box${touch ? ' is-small' : ''}"><div class="pix-qr" id="pix-qr" role="img" aria-label="QR Code Pix de ${money(state.giftAmount)} para a Nova Igreja Batista"></div><figcaption>${touch ? 'Ou leia o QR Code em outro aparelho' : 'Leia o QR Code com o app do banco no celular'}</figcaption></figure>`;
+    const code = `<input id="pix-code-auto" class="pix-code-auto" readonly value="${escape(p.codigo)}" aria-label="Código Pix copia e cola" hidden>`;
+    const wait = `<div class="pix-wait" role="status" aria-live="polite"><span class="pix-wait-dot" aria-hidden="true"></span><span><b>Aguardando o pagamento</b><small>Código válido até ${escape(pixHour(p.expira_em))}</small></span></div>`;
+    const steps = touch
+      ? '<li><span>1</span><p>Toque em <b>Copiar código Pix</b>.</p></li><li><span>2</span><p>No app do seu banco, escolha <b>Pix copia e cola</b> e confirme.</p></li><li><span>3</span><p>Volte para cá. A confirmação aparece <b>sozinha</b>.</p></li>'
+      : '<li><span>1</span><p>No app do seu banco, escolha <b>Pix</b> e <b>Ler QR Code</b>.</p></li><li><span>2</span><p>Confira o nome <b>Nova Igreja Batista</b> e confirme.</p></li><li><span>3</span><p>Esta tela mostra a confirmação <b>sozinha</b>.</p></li>';
+    const late = Date.now() - (p.criado || Date.now()) > PIX_LATE;
+    return `${title('Pague no app do seu banco', touch ? 'Copie o código, pague e volte para cá.' : 'Leia o QR Code ou copie o código.')}${summary()}
+      <div class="pix-auto${touch ? ' is-touch' : ''}">${touch ? copy + code + wait + qr : qr + copy + code + wait}</div>
+      <ol class="pix-howto" aria-label="Como pagar">${steps}</ol>
+      ${p.simulado ? '<button type="button" class="pix-simular" data-pix-simular="1">Simular pagamento (teste)</button>' : ''}
+      <p class="gift-foot pix-late"${late ? '' : ' hidden'}>Pagou e ainda não apareceu? Alguns bancos levam alguns minutos. Pode fechar o app: quando o Pix cair, ele aparece como recebido${account() ? ' e você recebe um aviso no celular' : ''}.</p>`;
+  }
+  function pixReceived(tick) {
+    const p = state.giftPix || {}, m = account() ? { first: account().primeiro || '' } : (!PUBLIC ? state.member : null);
+    const when = p.pago_em ? ` às ${escape(pixHour(p.pago_em))}` : '';
+    return `<div class="gift-thanks pix-received"><span class="gift-thanks-icon" aria-hidden="true">${tick}</span><h3 id="gift-step-title" tabindex="-1" class="gift-step-title">Recebemos sua contribuição${m && m.first ? ', ' + escape(m.first) : ''}!</h3><p>${escape(giftLabel())} de <b>${money(state.giftAmount)}</b> confirmado${when}. Obrigado pela sua generosidade!</p><p class="note">O comprovante fica no app do seu banco.</p></div><div class="form-actions gift-actions">${!PUBLIC ? '<button type="button" class="action primary" data-view="historico">Ver minhas contribuições</button>' : ''}<button type="button" class="${PUBLIC ? 'action primary' : ''}" data-gift-step="finalidade" data-done="1">Fazer outra contribuição</button></div>`;
+  }
   function giftFlow() {
+    pixRestore();
     const step = state.giftStep || 'finalidade', m = state.member;
-    const order = PUBLIC ? ['finalidade','valor','pix','obrigado'] : ['finalidade','valor','confirmar','pix','obrigado'], idx = order.indexOf(step);
+    const order = PUBLIC ? ['finalidade','valor','pix','obrigado'] : ['finalidade','valor','confirmar','pix','obrigado'], idx = order.indexOf(step === 'recebido' ? 'obrigado' : step);
     const tick = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
     const steps = (PUBLIC ? ['Finalidade','Valor','Pix'] : ['Finalidade','Valor','Seus dados','Pix']).map((label,i) => `<li class="${idx > i ? 'is-done' : idx === i ? 'is-current' : ''}"${idx === i ? ' aria-current="step"' : ''}><span class="gift-dot">${idx > i ? tick : '0' + (i+1)}</span><span class="gift-step-label">${label}</span></li>`).join('');
     const head = `${giftBack() ? `<div class="gift-backrow">${giftBack()}</div>` : ''}<ol class="gift-steps" aria-label="Etapas da contribuição">${steps}</ol>`;
     const title = (text, intro) => `<div class="gift-step-head"><div><h3 id="gift-step-title" tabindex="-1" class="gift-step-title">${text}</h3>${intro ? `<p class="gift-intro">${intro}</p>` : ''}</div></div>`;
     const summary = () => `<div class="gift-summary"><span>${escape(giftLabel())}</span><strong>${money(state.giftAmount)}</strong></div>`;
     if (step === 'confirmar') return `${head}${title('Confira seus dados', 'Já preenchemos com o seu cadastro. Confira e toque em Gerar Pix.')}${summary()}<div class="gift-payer"><span class="profile-avatar" aria-hidden="true">${escape(m.first.charAt(0))}</span><div><span class="gift-payer-label">Contribuindo como</span><strong>${escape(m.full)}</strong><small>${escape(m.email)}</small></div><span class="gift-auto">Preenchido</span></div><label class="check gift-check"><input id="gift-receipt" type="checkbox" checked><span>Enviar o comprovante para ${escape(m.email)}</span></label><div class="form-actions gift-actions"><button type="button" class="action primary" data-gift-step="pix">Gerar Pix</button></div><p class="gift-foot">Dados errados? Atualize em <button type="button" class="auth-link" data-view="cadastro">Meu cadastro</button>.</p>`;
+    if (step === 'pix' && state.giftLoading) return `${head}${title('Gerando o seu Pix…', 'Só um instante.')}${summary()}<div class="pix-wait is-loading" role="status"><span class="pix-wait-dot" aria-hidden="true"></span><span>Preparando o código</span></div>`;
+    if (step === 'pix' && state.giftPix) return `${head}${pixAutoStep(title, summary)}`;
+    if (step === 'recebido') return `${head}${pixReceived(tick)}`;
     if (step === 'pix') return `${head}${title('Pague no app do seu banco', 'Leia o QR Code ou copie o código e siga os passos abaixo.')}${summary()}<div class="pix-qr" id="pix-qr" role="img" aria-label="QR Code Pix de ${money(state.giftAmount)} para a Nova Igreja Batista"></div><label for="pix-code">Pix copia e cola</label><div class="pix-copy"><input id="pix-code" readonly value="${escape(state.giftCode)}"><button type="button" id="pix-copy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h10v10H9z M5 15V5h10"/></svg><span>Copiar</span></button></div><ol class="pix-howto" aria-label="Como pagar"><li><span>1</span><p>Abra o app do seu banco e escolha <b>Pix</b>.</p></li><li><span>2</span><p>Use <b>Ler QR Code</b> ou <b>Pix copia e cola</b>.</p></li><li><span>3</span><p>Confira o nome <b>Nova Igreja Batista</b> e confirme.</p></li></ol><div class="form-actions gift-actions"><button type="button" class="action primary" data-gift-step="obrigado">Já fiz o Pix</button></div><p class="gift-foot">Pix real, direto para a conta da igreja (CNPJ 40.518.758/0001-30). Seu banco já informa o seu nome.</p>`;
     if (step === 'obrigado' && PUBLIC) return `${head}<div class="gift-thanks"><span class="gift-thanks-icon" aria-hidden="true">${tick}</span><h3 id="gift-step-title" tabindex="-1" class="gift-step-title">Obrigado pela sua generosidade!</h3><p>${escape(giftLabel())} de ${money(state.giftAmount)}. O Pix cai direto na conta da Nova Igreja Batista, e a tesouraria confere pelo extrato.</p><p class="note">O comprovante fica no app do seu banco.</p></div><div class="form-actions gift-actions"><button type="button" class="action primary" data-gift-step="finalidade" data-done="1">Fazer outra contribuição</button></div>`;
     if (step === 'obrigado') return `${head}<div class="gift-thanks"><span class="gift-thanks-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><h3 id="gift-step-title" tabindex="-1" class="gift-step-title">Obrigado pela sua generosidade, ${escape(m.first)}!</h3><p>${escape(giftLabel())} de ${money(state.giftAmount)} registrado em Minhas contribuições como efetuado.</p>${state.giftReceipt === false ? '' : `<p class="note">O comprovante chega em ${escape(m.email)}.</p>`}</div><div class="form-actions gift-actions"><button type="button" class="action primary" data-view="historico">Ver minhas contribuições</button><button type="button" data-gift-step="finalidade" data-done="1">Fazer outra contribuição</button></div>`;

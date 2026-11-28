@@ -38,6 +38,7 @@
     verComo,
     definirVerComo: v => { try { const o = opcoes(); if (o.includes(v) && v !== o[0]) localStorage.setItem(VER, v); else localStorage.removeItem(VER); } catch (_) {} },
     checkin: async (acao, body) => api(acao, body, 'checkin'),
+    pix: async (acao, body) => api(acao, body, 'pix'),
     sugestao: async body => api('sugestao', body),
     sugestoes: async () => (await api('sugestoes')).sugestoes,
     sugestaoLida: async (id, lida) => api('sugestao-lida', { id, lida }),

@@ -10,7 +10,7 @@ TMP="$(mktemp -d)"; trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$TMP"' EX
 mkdir -p "$TMP/www" "$TMP/privado"
 ln -s "$RAIZ/aplicativo" "$TMP/www/app"
 cat > "$TMP/privado/config.php" <<PHP
-<?php return ['db_host' => '${NIB_TESTE_DB_HOST:-127.0.0.1}', 'db_name' => '${NIB_TESTE_DB_NAME:-nib_teste}', 'db_user' => '${NIB_TESTE_DB_USER:-nib}', 'db_pass' => '${NIB_TESTE_DB_PASS:-nib}', 'app_secret' => 'segredo-de-teste'];
+<?php return ['db_host' => '${NIB_TESTE_DB_HOST:-127.0.0.1}', 'db_name' => '${NIB_TESTE_DB_NAME:-nib_teste}', 'db_user' => '${NIB_TESTE_DB_USER:-nib}', 'db_pass' => '${NIB_TESTE_DB_PASS:-nib}', 'app_secret' => 'segredo-de-teste', 'pix' => ['modo' => 'simulado']];
 PHP
 NIB_TESTE_DB_NAME="${NIB_TESTE_DB_NAME:-nib_teste}"
 case "$NIB_TESTE_DB_NAME" in *teste*|*test*) ;; *) echo "Recusado: o nome do banco precisa conter 'teste'."; exit 1;; esac
