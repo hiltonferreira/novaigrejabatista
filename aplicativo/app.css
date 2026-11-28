@@ -2901,3 +2901,31 @@ dialog.ck-telao::backdrop{background:#041e42}
 /* v200: no computador, o conteúdo começa junto do menu (sem sobra à esquerda) e a largura acompanha a tela:
    cerca de 80% da largura da janela, entre 1100 e 1480 px. O que sobra fica à direita, proporcional. */
 @media(min-width:821px){#nib-proposta .layout>main{max-width:clamp(1100px,80vw,1480px);margin-left:0;margin-right:auto}}
+/* Pix com confirmação automática (28/11/2026): copiar em destaque no celular, QR em destaque no computador, espera visível. */
+#nib-proposta .pix-auto{display:flex;flex-direction:column;align-items:stretch;gap:12px;margin-top:16px}
+#nib-proposta main button.pix-copy-main{width:100%;min-height:52px;font-size:15.5px;font-weight:600}
+#nib-proposta main button.pix-copy-main:not(.primary){border:1px solid #041e42;background:#fff;color:#041e42}
+#nib-proposta main button.pix-copy-main.is-copied{background:#24674e;border-color:#24674e;color:#fff}
+#nib-proposta .pix-qr-box{margin:0;text-align:center}
+#nib-proposta .pix-qr-box .pix-qr{margin:0 auto 6px}
+#nib-proposta .pix-qr-box.is-small .pix-qr{width:min(150px,46%)}
+#nib-proposta .pix-qr-box figcaption{font-size:12.5px;color:#536176}
+#nib-proposta .pix-code-auto{width:100%;font-size:12px;color:#41506a}
+#nib-proposta .pix-wait{display:flex;align-items:center;gap:12px;margin:0;padding:14px 16px;border-radius:16px;background:#fff7f2;border:1px solid #ffd3bd;color:#041e42}
+#nib-proposta .pix-wait>span:last-child{display:flex;flex-direction:column;gap:2px;font-size:14px}
+#nib-proposta .pix-wait small{font-size:12.5px;color:#5b4636}
+#nib-proposta .pix-wait-dot{position:relative;flex:0 0 12px;width:12px;height:12px;border-radius:50%;background:#e85d16}
+#nib-proposta .pix-wait-dot::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px solid #e85d16;opacity:0;animation:pix-pulse 1.6s ease-out infinite}
+@keyframes pix-pulse{0%{transform:scale(.5);opacity:.8}100%{transform:scale(1.4);opacity:0}}
+@media(prefers-reduced-motion:reduce){#nib-proposta .pix-wait-dot::after{animation:none}}
+#nib-proposta .pix-wait.is-loading{margin-top:18px}
+#nib-proposta .pix-auto:not(.is-touch) .pix-wait{margin-top:4px}
+#nib-proposta .pix-auto.is-touch .pix-qr-box{margin-top:6px}
+#nib-proposta .pix-received .note{text-align:center}
+#nib-proposta main button.pix-simular{width:100%;min-height:44px;margin-top:14px;border:1px dashed #8a97a8;background:transparent;color:#41506a;font-size:13.5px}
+#nib-proposta .pix-late{margin-top:14px}
+#nib-proposta .pix-received .gift-thanks-icon{width:72px;height:72px;animation:pix-ok .45s cubic-bezier(.2,.9,.3,1.3)}
+#nib-proposta .pix-received .gift-thanks-icon svg{width:36px;height:36px}
+#nib-proposta .pix-received b{color:#041e42}
+@keyframes pix-ok{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
+@media(prefers-reduced-motion:reduce){#nib-proposta .pix-received .gift-thanks-icon{animation:none}}

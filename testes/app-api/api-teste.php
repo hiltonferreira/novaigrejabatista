@@ -1,7 +1,8 @@
 <?php
 // Testes do servidor do app. Rodar por testes/app-api/rodar.sh (sobe um servidor PHP local com banco de teste).
 // Cobre: regras de senha, CPF, nomes e perfis; proteção dos pedidos; cadastro e entrada; permissões por perfil;
-// caderno de oração; troca e redefinição de senha; limite de tentativas; exclusão da conta; limpeza de vencidos.
+// caderno de oração; troca e redefinição de senha; limite de tentativas; exclusão da conta; limpeza de vencidos;
+// Pix das contribuições com confirmação automática (modo simulado).
 declare(strict_types=1);
 define('NIB_APP_RUNTIME', true);
 $_SERVER['DOCUMENT_ROOT'] = sys_get_temp_dir();
@@ -122,6 +123,33 @@ $db->exec("INSERT INTO nib_tentativas (chave, contador, desde) VALUES (REPEAT('b
 $n = nib_limpar_vencidos($db);
 confere('apaga sessões e tentativas vencidas', $n['sessoes'] >= 1 && $n['tentativas'] >= 1, json_encode($n));
 confere('mantém sessões válidas', (int)$db->query("SELECT COUNT(*) FROM nib_sessoes WHERE pessoa_id = $idB")->fetchColumn() >= 1);
+
+echo "# Pix com confirmação automática (simulado)\n";
+require_once __DIR__ . '/../../aplicativo/api/pix-lib.php';
+$js = trim((string)shell_exec('node -e ' . escapeshellarg('require("' . __DIR__ . '/../../aplicativo/pix.js"); process.stdout.write(NibPix.brCode({amount:100,txid:"NIBTESTE1234567890ABCDEFGH",description:"TESTE Dizimo"}))') . ' 2>/dev/null'));
+confere('Pix copia e cola do servidor igual ao do app', $js === '' || nib_pix_brcode(100, 'NIBTESTE1234567890ABCDEFGH', 'TESTE Dizimo') === $js, $js);
+confere('txid no padrão do Banco Central', nib_pix_txid_ok(nib_pix_novo_txid()) && strlen(nib_pix_novo_txid()) === 32 && !nib_pix_txid_ok('curto') && !nib_pix_txid_ok(str_repeat('A', 30) . '-'));
+$v = new Cliente($URL);
+[$st] = $v->pedir('pix', 'criar', ['tipo' => 'Dízimo', 'valor' => 100], []); confere('criar Pix sem cabeçalho X-Nib recusado (403)', $st === 403, "status $st");
+[$st] = $v->pedir('pix', 'criar', ['tipo' => 'Outro', 'valor' => 100]); confere('tipo desconhecido recusado', $st === 400, "status $st");
+[$st] = $v->pedir('pix', 'criar', ['tipo' => 'Oferta', 'valor' => 0.5]); confere('valor abaixo de R$ 1 recusado', $st === 400, "status $st");
+[$st, $r] = $v->pedir('pix', 'criar', ['tipo' => 'Dízimo', 'valor' => 150.5]); $px = $r['pix'] ?? [];
+confere('visitante gera um Pix próprio', $st === 200 && ($r['automatico'] ?? false) === true && ($px['status'] ?? '') === 'ativa' && str_starts_with((string)($px['codigo'] ?? ''), '000201') && ($px['simulado'] ?? false) === true && abs(($px['valor'] ?? 0) - 150.5) < 0.001, "status $st " . json_encode($r));
+$tx = (string)($px['txid'] ?? '');
+confere('Pix de visitante fica sem pessoa', $db->query("SELECT pessoa_id FROM nib_pix WHERE txid = " . $db->quote($tx))->fetchColumn() === null);
+[$st, $r] = $v->pedir('pix', 'status&txid=' . $tx); confere('status em aberto', $st === 200 && ($r['pix']['status'] ?? '') === 'ativa', "status $st");
+[$st] = $v->pedir('pix', 'status&txid=NIBNAOEXISTE00000000000000000000'); confere('Pix inexistente (404)', $st === 404, "status $st");
+[$st] = $v->pedir('pix', 'status&txid=../../x'); confere('txid inválido (404)', $st === 404, "status $st");
+[$st, $r] = $v->pedir('pix', 'simular', ['txid' => $tx]); confere('simular pagamento no teste', $st === 200 && ($r['pix']['status'] ?? '') === 'paga' && !empty($r['pix']['pago_em']), "status $st");
+[$st, $r] = $v->pedir('pix', 'status&txid=' . $tx); confere('status vira paga e o código some', ($r['pix']['status'] ?? '') === 'paga' && ($r['pix']['codigo'] ?? 'x') === '', json_encode($r));
+[$st, $r] = $v->pedir('pix', 'simular', ['txid' => $tx]); confere('pagar de novo não muda nada', $st === 200 && ($r['pix']['pago_em'] ?? '') !== '' && (int)$db->query("SELECT COUNT(*) FROM nib_pix WHERE status = 'paga'")->fetchColumn() === 1);
+[, $r] = $v->pedir('pix', 'criar', ['tipo' => 'Campanha', 'valor' => 20]); $tx2 = (string)($r['pix']['txid'] ?? '');
+$db->exec("UPDATE nib_pix SET expira_em = '2020-01-01 00:00:00' WHERE txid = " . $db->quote($tx2));
+[, $r] = $v->pedir('pix', 'status&txid=' . $tx2); confere('Pix vencido vira expirado', ($r['pix']['status'] ?? '') === 'expirada', json_encode($r));
+[$st] = $v->pedir('pix', 'simular', ['txid' => $tx2]); [, $r] = $v->pedir('pix', 'status&txid=' . $tx2); confere('Pix expirado não é marcado como pago', ($r['pix']['status'] ?? '') === 'expirada');
+[, $r] = $v->pedir('pix', 'criar', ['tipo' => 'Oferta', 'valor' => 30]);
+$saida = (string)shell_exec('php ' . escapeshellarg(__DIR__ . '/../../aplicativo/api/pix-conferir.php') . ' 2>&1');
+confere('conferência do Cron roda e mantém o Pix em aberto', str_contains($saida, 'modo=simulado') && str_contains($saida, 'abertos=1'), trim($saida));
 
 echo "\n$total verificações, $falhas falha(s)\n";
 exit($falhas ? 1 : 0);

@@ -33,11 +33,11 @@ function nib_db(): PDO {
   return $db;
 }
 // Cria as tabelas na primeira vez (e só acrescenta o que faltar nas próximas versões).
-const NIB_MIGRACAO = 16;
+const NIB_MIGRACAO = 17;
 function nib_migrar(PDO $db): void {
   $db->exec("CREATE TABLE IF NOT EXISTS nib_versao (v INT NOT NULL) ENGINE=InnoDB");
   $v = (int)($db->query('SELECT MAX(v) FROM nib_versao')->fetchColumn() ?: 0);
-  if ($v >= NIB_MIGRACAO) return; // ao criar a v17, subir NIB_MIGRACAO
+  if ($v >= NIB_MIGRACAO) return; // ao criar a v18, subir NIB_MIGRACAO
   // Uma migração por vez: pedidos simultâneos esperam a primeira terminar (evita versões repetidas).
   if ((int)$db->query("SELECT GET_LOCK('nib_migrar', 15)")->fetchColumn() !== 1) throw new RuntimeException('migração em andamento por outro pedido');
   try { nib_migrar_passos($db, (int)($db->query('SELECT MAX(v) FROM nib_versao')->fetchColumn() ?: 0)); }
@@ -178,6 +178,17 @@ function nib_migrar_passos(PDO $db, int $v): void {
       KEY ix_inicio (inicio)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     $db->exec('INSERT INTO nib_versao (v) VALUES (16)');
+  }
+  if ($v < 17) {
+    // v17: Pix com confirmação automática (pedido de Hilton, 28/11/2026). Um Pix próprio (txid) por contribuição; ver pix-lib.php.
+    $db->exec("CREATE TABLE IF NOT EXISTS nib_pix (
+      id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, txid VARCHAR(35) NOT NULL, pessoa_id INT UNSIGNED NULL, tipo VARCHAR(20) NOT NULL, valor DECIMAL(12,2) NOT NULL,
+      status VARCHAR(12) NOT NULL DEFAULT 'ativa', codigo TEXT NOT NULL, modo VARCHAR(10) NOT NULL, criado_em DATETIME NOT NULL, expira_em DATETIME NOT NULL,
+      pago_em DATETIME NULL, e2eid VARCHAR(40) NULL, consultado_em DATETIME NULL, avisado TINYINT(1) NOT NULL DEFAULT 0,
+      UNIQUE KEY uq_txid (txid), KEY ix_status (status, expira_em), KEY ix_pessoa (pessoa_id),
+      CONSTRAINT fk_pix_pessoa FOREIGN KEY (pessoa_id) REFERENCES nib_pessoas(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $db->exec('INSERT INTO nib_versao (v) VALUES (17)');
   }
 }
 // Endereço da foto de perfil (vazio sem foto). Só quem entrou na conta consegue abrir.
