@@ -75,6 +75,34 @@ $ultimo = 0; for ($i = 0; $i < 9; $i++) { [$ultimo] = (new Cliente($URL))->conta
 confere('limite de tentativas na entrada (429)', $ultimo === 429, "status $ultimo");
 $zerarTentativas();
 
+echo "# Histórico de contribuições\n";
+$pixPedido = ['pedido' => str_repeat('a', 32), 'categoria' => 'oferta', 'centavos' => 1234];
+[$st] = (new Cliente($URL))->pedir('contribuicoes', 'gerar-pix', $pixPedido);
+confere('Pix vinculado exige sessão (401)', $st === 401);
+[$st] = $a->pedir('contribuicoes', 'gerar-pix', $pixPedido, []);
+confere('gravação do Pix exige o cabeçalho do app (403)', $st === 403);
+[$st] = $a->pedir('contribuicoes', 'gerar-pix', array_merge($pixPedido, ['centavos' => 99]));
+confere('Pix abaixo do mínimo é recusado (400)', $st === 400);
+[$st, $r] = $a->pedir('contribuicoes', 'gerar-pix', array_merge($pixPedido, ['status' => 'ok']));
+$pix = $r['lancamento'] ?? [];
+confere('Pix registra valor e categoria, sempre pendente', $st === 200 && ($pix['type'] ?? '') === 'Oferta' && ($pix['amount'] ?? 0) === 12.34 && ($pix['status'] ?? '') === 'pending');
+$txid = $pix['txid'] ?? '';
+confere('referência compatível com Pix copia e cola', preg_match('/^OFE[0-9]{8}[A-F0-9]{12}$/', $txid) === 1);
+[$st, $r] = $a2->pedir('contribuicoes', 'gerar-pix', $pixPedido);
+confere('reenvio em outra sessão da mesma conta devolve o mesmo Pix', $st === 200 && ($r['lancamento']['txid'] ?? '') === $txid);
+[$st] = $a->pedir('contribuicoes', 'gerar-pix', array_merge($pixPedido, ['centavos' => 2000]));
+confere('reenvio com valor diferente é recusado (409)', $st === 409);
+[$st, $r] = $a2->pedir('contribuicoes', 'lista');
+confere('o lançamento persistiu e não foi duplicado', $st === 200 && ($r['lancamentos'] ?? null) === [$pix]);
+[$st, $r] = $b->pedir('contribuicoes', 'lista');
+confere('outra conta não vê o lançamento', $st === 200 && ($r['lancamentos'] ?? null) === []);
+[$st] = $b->pedir('contribuicoes', 'informar-pagamento', ['txid' => $txid]);
+confere('outra conta não pode informar o pagamento (404)', $st === 404);
+[$st, $r] = $a2->pedir('contribuicoes', 'informar-pagamento', ['txid' => $txid]);
+confere('membro indica Pix realizado sem confirmar recebimento', $st === 200 && ($r['lancamento']['status'] ?? '') === 'reported');
+[$st, $r] = $a->pedir('contribuicoes', 'informar-pagamento', ['txid' => $txid]);
+confere('repetir a informação mantém o mesmo Pix', $st === 200 && ($r['lancamento']['status'] ?? '') === 'reported' && ($r['lancamento']['txid'] ?? '') === $txid);
+
 echo "# Permissões por perfil\n";
 [$st] = $a->conta('membros'); confere('membro não vê a lista de membros (403)', $st === 403, "status $st");
 $idB = (int)$db->query("SELECT id FROM nib_pessoas WHERE email = 'bruno@teste.local'")->fetchColumn();

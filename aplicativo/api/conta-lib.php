@@ -33,11 +33,11 @@ function nib_db(): PDO {
   return $db;
 }
 // Cria as tabelas na primeira vez (e só acrescenta o que faltar nas próximas versões).
-const NIB_MIGRACAO = 16;
+const NIB_MIGRACAO = 17;
 function nib_migrar(PDO $db): void {
   $db->exec("CREATE TABLE IF NOT EXISTS nib_versao (v INT NOT NULL) ENGINE=InnoDB");
   $v = (int)($db->query('SELECT MAX(v) FROM nib_versao')->fetchColumn() ?: 0);
-  if ($v >= NIB_MIGRACAO) return; // ao criar a v17, subir NIB_MIGRACAO
+  if ($v >= NIB_MIGRACAO) return;
   // Uma migração por vez: pedidos simultâneos esperam a primeira terminar (evita versões repetidas).
   if ((int)$db->query("SELECT GET_LOCK('nib_migrar', 15)")->fetchColumn() !== 1) throw new RuntimeException('migração em andamento por outro pedido');
   try { nib_migrar_passos($db, (int)($db->query('SELECT MAX(v) FROM nib_versao')->fetchColumn() ?: 0)); }
@@ -178,6 +178,24 @@ function nib_migrar_passos(PDO $db, int $v): void {
       KEY ix_inicio (inicio)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     $db->exec('INSERT INTO nib_versao (v) VALUES (16)');
+  }
+  if ($v < 17) {
+    $db->exec("CREATE TABLE IF NOT EXISTS nib_contribuicoes (
+      id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+      pessoa_id INT UNSIGNED NULL,
+      pedido CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+      txid VARCHAR(25) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+      categoria ENUM('dizimo','oferta','campanha') NOT NULL,
+      centavos INT UNSIGNED NOT NULL,
+      criado_em DATETIME NOT NULL,
+      informado_em DATETIME NULL,
+      confirmado_em DATETIME NULL,
+      UNIQUE KEY uq_contrib_pedido (pessoa_id, pedido),
+      UNIQUE KEY uq_contrib_txid (txid),
+      KEY ix_contrib_pessoa_data (pessoa_id, criado_em),
+      CONSTRAINT fk_contrib_pessoa FOREIGN KEY (pessoa_id) REFERENCES nib_pessoas(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $db->exec('INSERT INTO nib_versao (v) VALUES (17)');
   }
 }
 // Endereço da foto de perfil (vazio sem foto). Só quem entrou na conta consegue abrir.

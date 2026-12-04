@@ -1,3 +1,7 @@
+# Histórico de contribuições do app
+
+O Pix gerado por uma pessoa logada grava um lançamento próprio com referência Pix, categoria, valor e data. O membro pode indicar no histórico que fez o Pix. Essa informação é separada da confirmação da tesouraria e só pagamentos confirmados entram no total anual. O Pix direto pelo banco continua disponível. A integração com o extrato ou a planilha da tesouraria e a recuperação de lançamentos anteriores são etapas separadas.
+
 # Atualização — 28/11/2026: app em produção, organização do servidor
 
 O app da igreja está em produção em https://novaigrejabatista.com.br/app/ (contas reais, banco MySQL). Até 28/11/2026 o código publicado vivia só na branch `claude/project-thread-st9dqx`; o PR de 28/11/2026 traz tudo para a `main`, que passa a ser a base de toda publicação. Organização do servidor, backup automático diário e ambiente de teste: `docs/SERVIDOR-ORGANIZACAO.md`. Código do app em partes: `aplicativo/fonte/LEIA-ME.md`. O registro de 01/11 abaixo é histórico (a versão estática e sem dados foi superada).
