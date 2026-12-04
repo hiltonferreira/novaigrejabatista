@@ -143,6 +143,31 @@ confere('histórico do titular mostra comprovante e confirmação', $st === 200 
 [$st] = $a->pedir($apiComp, 'enviar', $upload);
 confere('comprovante confirmado não pode ser substituído (409)', $st === 409);
 unlink($png);
+
+echo "# Histórico e declaração da tesouraria\n";
+$ano = substr(nib_agora(), 0, 4);
+[$st] = $a->pedir('contribuicoes', 'tesouraria-buscar', ['nome' => 'Ana']);
+confere('busca de contribuintes é exclusiva da tesouraria (403)', $st === 403);
+[$st, $r] = $b->pedir('contribuicoes', 'tesouraria-buscar', ['nome' => 'ana']);
+$idContribuinte = (int)($r['pessoas'][0]['id'] ?? 0);
+confere('busca encontra o contribuinte pelo nome', $st === 200 && $idContribuinte > 0 && ($r['pessoas'][0]['nome'] ?? '') === 'Ana Teste' && count($r['pessoas']) === 1);
+[$st, $r] = $b->pedir('contribuicoes', 'tesouraria-buscar', ['nome' => '%']);
+confere('caracteres da busca não viram curingas', $st === 200 && ($r['pessoas'] ?? null) === []);
+[$st, $r] = $a->pedir('contribuicoes', 'gerar-pix', array_merge($pixPedido, ['pedido' => str_repeat('b', 32), 'centavos' => 500]));
+confere('novo Pix pendente criado', $st === 200 && ($r['lancamento']['status'] ?? '') === 'pending');
+$consulta = ['id' => $idContribuinte, 'ano' => $ano];
+[$st] = $a->pedir('contribuicoes', 'tesouraria-historico', $consulta);
+confere('membro não acessa o histórico de tesouraria (403)', $st === 403);
+[$st, $r] = $b->pedir('contribuicoes', 'tesouraria-historico', $consulta);
+$estados = array_column($r['lancamentos'] ?? [], 'status');
+sort($estados);
+confere('histórico individual contém o confirmado e o pendente', $st === 200 && $estados === ['ok', 'pending']);
+[$st] = $a->pedir('contribuicoes', 'tesouraria-declaracao', $consulta);
+confere('membro não emite a declaração de tesouraria (403)', $st === 403);
+[$st, $r] = $b->pedir('contribuicoes', 'tesouraria-declaracao', $consulta);
+confere('declaração soma somente o confirmado', $st === 200 && count($r['lancamentos'] ?? []) === 1 && ($r['lancamentos'][0]['amount'] ?? 0) === 12.34);
+[$st] = $b->pedir('contribuicoes', 'tesouraria-declaracao', ['id' => $idContribuinte, 'ano' => (string)((int)$ano - 1)]);
+confere('declaração sem lançamentos confirmados é recusada (409)', $st === 409);
 $db->exec("UPDATE nib_pessoas SET papel = 'membro', papeis = 'membro' WHERE id = $idTesouraria");
 
 echo "# Permissões por perfil\n";

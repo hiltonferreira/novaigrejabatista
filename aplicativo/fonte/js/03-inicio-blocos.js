@@ -33,7 +33,7 @@
     </details></div>`;
   }
   function contributionReceiptsReview() {
-    if (!PUBLIC || !NibConta.papeisReais().includes('tesouraria')) return '';
+    if (!canViewTreasury()) return '';
     const review = state.contributionReview;
     const rows = review?.fila?.map(item => `<li><p><strong>${escape(item.nome)}</strong><br>${escape(item.categoria)} · ${money(item.amount)} · ${escape(shortDate(item.day))}<br>Referência Pix ${escape(item.txid)}</p>
       <a href="${receiptUrl(item.txid, item.versao)}" download>Baixar comprovante</a>
@@ -126,16 +126,14 @@
     const currentYear = NibDaily.dayKey(new Date()).slice(0,4);
     const years = [...new Set([currentYear, ...state.history.map(x => x.day.slice(0,4))])].sort().reverse();
     if (!years.includes(state.historyYear)) state.historyYear = years[0] || NibDaily.dayKey(new Date()).slice(0,4);
-    const year = state.historyYear, items = yearItems(year), ok = items.filter(x => x.status === 'ok');
+    const year = state.historyYear, items = yearItems(year), ok = contributionPayments(items);
+    const pending = items.filter(item => item.status === 'reported' || (!PUBLIC && item.status === 'pending'));
+    const count = items.length === 1 ? '1 lançamento' : items.length + ' lançamentos';
     const chips = years.map(y => `<button type="button" class="history-year${y === year ? ' is-active' : ''}" data-history-year="${y}" aria-pressed="${y === year}">${y}</button>`).join('');
-    const parts = ['Dízimo','Oferta','Campanha'].map(type => {
-      const total = historyTotal(ok.filter(item => item.type === type));
-      return `<div><dt>${escape(typeLabel(type))}</dt><dd>${money(total)}</dd></div>`;
-    }).join('');
     const months = []; for (const x of items) { const m = x.day.slice(0,7); let g = months.find(g => g.m === m); if (!g) months.push(g = { m, list: [] }); g.list.push(x); }
     const monthName = m => new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Porto_Velho',month:'long'}).format(new Date(m+'-15T12:00:00-04:00'));
-    const rows = months.map(g => `<li class="history-month"><h3>${escape(monthName(g.m))}</h3><ul>${g.list.map(x => `<li><span class="admin-when"><small>${escape(monthShort(x.day))}</small><strong>${x.day.slice(8)}</strong></span><span class="history-what"><b>${escape(typeLabel(x.type))}</b><small><span class="history-status${x.status === 'ok' ? '' : ' is-pending'}">${({ok:'Confirmado',reported:'Realizado por você',pending:'Aguardando confirmação'})[x.status]}</span> · Pix${x.app ? ' pelo app' : ''}</small>${PUBLIC && x.txid ? `<small>Referência Pix ${escape(x.txid)}</small>` : ''}${PUBLIC && x.status === 'pending' ? `<button type="button" class="auth-link" data-report-gift="${escape(x.txid)}">Já fiz o Pix</button>` : ''}</span><strong class="history-amount">${money(x.amount)}</strong>${contributionReceipt(x)}</li>`).join('')}</ul></li>`).join('');
-    return `<div class="history-years" role="group" aria-label="Ano" data-seg="anos">${chips}</div><div class="history-layout"><section class="box history-summary" aria-labelledby="history-total-title"><span class="label">TOTAL CONFIRMADO DE ${year}</span><h2 id="history-total-title" class="history-total">${money(historyTotal(ok))}</h2><p class="history-total-note">${ok.length} ${ok.length === 1 ? 'contribuição confirmada' : 'contribuições confirmadas'}.</p><dl class="bank-details history-parts">${parts}</dl>${button('Contribuir agora','generosidade',true)}</section><section class="box history-list" aria-labelledby="history-list-title"><h2 id="history-list-title">Lançamentos</h2>${rows ? `<ul class="history-months">${rows}</ul>` : '<p class="gift-intro">Nenhuma contribuição neste ano.</p>'}</section></div><section class="box history-how"><h2>Como o histórico funciona</h2><p>Depois de pagar no banco, toque em Já fiz o Pix. A contribuição entra no total do ano após a conferência da tesouraria.</p>${PUBLIC ? '' : '<p class="note">Demonstração com dados fictícios.</p>'}</section>${contributionReceiptsReview()}`;
+    const rows = months.map(g => `<li class="history-month"><h3>${escape(monthName(g.m))}</h3><ul>${g.list.map(x => `<li><span class="admin-when"><small>${escape(monthShort(x.day))}</small><strong>${x.day.slice(8)}</strong></span><span class="history-what"><b>${escape(typeLabel(x.type))}</b><small><span class="history-status${x.status === 'ok' ? '' : ' is-pending'}">${contributionStatus[x.status]}</span> · Pix${x.app ? ' pelo app' : ''}</small>${PUBLIC && x.txid ? `<small>Referência Pix ${escape(x.txid)}</small>` : ''}${PUBLIC && x.status === 'pending' ? `<button type="button" class="auth-link" data-report-gift="${escape(x.txid)}">Já fiz o Pix</button>` : ''}</span><strong class="history-amount">${money(x.amount)}</strong>${contributionReceipt(x)}</li>`).join('')}</ul></li>`).join('');
+    return `<div class="history-years" role="group" aria-label="Ano" data-seg="anos">${chips}</div><div class="history-layout"><section class="box history-summary" aria-labelledby="history-total-title"><span class="label">RESUMO DE ${year}</span><h2 id="history-total-title" class="history-total">${money(historyTotal(ok))}</h2><p class="history-total-note">Total confirmado · ${count}</p><dl class="bank-details history-parts"><div><dt>Em conferência</dt><dd>${money(historyTotal(pending))}</dd></div>${contributionParts(ok)}</dl>${button('Contribuir agora','generosidade',true)}</section><section class="box history-list" aria-labelledby="history-list-title"><h2 id="history-list-title">Lançamentos</h2>${rows ? `<ul class="history-months">${rows}</ul>` : '<p class="gift-intro">Nenhuma contribuição neste ano.</p>'}</section></div><section class="box history-how"><h2>Como o histórico funciona</h2><p>Depois de pagar no banco, toque em Já fiz o Pix. A contribuição entra no total do ano após a conferência da tesouraria.</p>${PUBLIC ? '' : '<p class="note">Demonstração com dados fictícios.</p>'}</section>${contributionReceiptsReview()}`;
   }
   function giftBack() {
     const prev = ({valor:'finalidade', confirmar:'valor', pix: PUBLIC ? 'valor' : 'confirmar'})[state.giftStep || 'finalidade'];

@@ -112,7 +112,7 @@
     return all.filter(p => (st === 'todos' || eqSituacao(p) === st) && (!cel || (cel === '-' ? !p.celula : p.celula === cel)) && (!state.memBday || String(p.nascimento || '').slice(5, 7) === mes)
       && (!q || eqFold(p.nome).includes(q) || eqFold(p.email).includes(q) || (dig.length >= 4 && String(p.celular).includes(dig))));
   }
-  const EQ_PAPEIS = [['membro', 'Membro', 'Usa o app normalmente, sem área da equipe.'], ['secretaria', 'Secretaria', 'Membros, confirmação de membros, membresia, check-in e avisos. Exporta a lista.'], ['pastoral', 'Liderança Pastoral', 'Tudo da equipe, mais CPF, sugestões e local do check-in.'], ['tesouraria', 'Tesouraria', 'Reservado para as telas da Tesouraria (Fase 3). Por enquanto usa o app como membro.'], ['admin', 'Administração', 'Acesso completo, inclusive mudar o perfil das pessoas.']];
+  const EQ_PAPEIS = [['membro', 'Membro', 'Usa o app normalmente, sem área da equipe.'], ['secretaria', 'Secretaria', 'Membros, confirmação de membros, membresia, check-in e avisos. Exporta a lista.'], ['pastoral', 'Liderança Pastoral', 'Tudo da equipe, mais CPF, sugestões e local do check-in.'], ['tesouraria', 'Tesouraria', 'Conferência de comprovantes, histórico individual e declaração anual de contribuições.'], ['admin', 'Administração', 'Acesso completo, inclusive mudar o perfil das pessoas.']];
   // Só quem é admin de verdade (e não está em "Ver o app como") vê e muda o perfil.
   const eqPapeisDe = p => { const l = Array.isArray(p.papeis) && p.papeis.length ? p.papeis : [p.papel || 'membro']; return EQ_PAPEIS.map(x => x[0]).filter(k => l.includes(k)); };
   function eqPapelBox(p) {

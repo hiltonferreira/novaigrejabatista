@@ -9,7 +9,7 @@
   }
   function renderNavigation() {
     const items = isManagement() ? admin.views() : PUBLIC ? publicNav() : navigation;
-    const context = isManagement() ? state.context : PUBLIC ? 'pub-' + (account() ? account().id + '-' + account().papel : 'anon') : 'membro';
+    const context = isManagement() ? state.context : PUBLIC ? 'pub-' + (account() ? account().id + '-' + account().papel + '-' + canViewTreasury() : 'anon') : 'membro';
     for (const nav of [document.getElementById('navigation'), document.getElementById('mobile-navigation')]) {
       if (nav.dataset.context !== context) {
         if (nav.id === 'navigation') { const link = ([key,label]) => `<a href="#${key}" data-view="${key}" aria-label="${label}">${navIcon(key)}<span>${label}</span></a>`; nav.innerHTML = PUBLIC && !isManagement() ? publicGroups(items).map(([label,links], i) => `<div class="nav-group"><span class="nav-group-label">${label}</span>${links.map(link).join('')}</div>`).join('') : items.map(link).join(''); }
@@ -50,7 +50,7 @@
     if (PUBLIC && record && state.view === 'historico') loadContributionHistory();
     root.dataset.view = state.view;
     document.getElementById('mobile-return').hidden = state.view === 'inicio' || (isManagement() && state.view === 'gestao') || (state.view === 'equipe' && !!publicTeamBar());
-    const [eyebrow, title, description] = (isManagement() && admin.pageLabels(state.view)) || labels[state.view];
+    const [eyebrow, title, description] = (isManagement() && admin.pageLabels(state.view)) || labels[state.view] || admin.labels[state.view];
     document.getElementById('eyebrow').textContent = eyebrow;
     document.getElementById('heading').textContent = state.view === 'inicio' ? (PUBLIC ? (account() ? `Olá, ${account().primeiro}! Que bom ter você aqui.` : title) : title.replace('Jéssica', state.member.first)) : title;
     document.getElementById('description').textContent = description;
@@ -98,6 +98,7 @@
       eventos: () => `${eventCards()}${PUBLIC && account() ? myRegistrations() : legacyRegsBox()}`,
       celulas: () => cellsPage(),
       historico: () => historyPage(),
+      contribuintes: () => treasuryContributorsPage(),
       generosidade: () => `${(state.giftStep || 'finalidade') === 'finalidade' && (!PUBLIC || account()) ? historyPeek() : ''}<div class="giving-layout${(state.giftStep || 'finalidade') === 'finalidade' ? '' : ' is-flow'}"><section class="box gift-box" aria-labelledby="gift-step-title">${giftFlow()}</section>${(state.giftStep || 'finalidade') === 'finalidade' ? `<section class="box giving-details"><h2>Outras formas de contribuir</h2><p class="giving-church">Se preferir, faça o Pix direto no app do seu banco com os dados oficiais da igreja, os mesmos do site.</p><dl class="bank-details"><div><dt>Pix (CNPJ)</dt><dd>40.518.758/0001-30</dd></div><div><dt>Banco</dt><dd>Sicoob</dd></div><div><dt>Agência / Conta</dt><dd>3315 / 51.404-7</dd></div></dl><figure class="church-qr church-qr-open"><img src="assets/pix-qrcode.png" alt="QR Code Pix oficial da Nova Igreja Batista" width="200" height="200"><figcaption>Abra o app do seu banco e escaneie o QR Code para fazer o Pix.</figcaption><button type="button" class="action church-pix-copy" id="church-pix-copy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h10v10H9z M5 15V5h10"/></svg><span>Copiar código Pix</span></button><small class="church-pix-note">Depois, cole em Pix copia e cola e informe o valor no app do banco.</small></figure></section>` : ''}</div>`,
       informacoes: () => PUBLIC ? siteInfoPage() : `${admin.infoProgram()}<section class="box church-contact"><h2>Endereço e contato</h2><p class="church-address"><strong>Nova Igreja Batista</strong>Rua França, 1409 · Áreas Especiais 01<br>Ariquemes, RO · 76870-013</p><div class="form-actions"><a class="button button-go" href="https://www.google.com/maps/search/?api=1&amp;query=Nova%20Igreja%20Batista%20Rua%20Fran%C3%A7a%201409%20Ariquemes%20RO" target="_blank" rel="noopener">Abrir no mapa ${arrow}</a><a class="button button-go" href="https://www.instagram.com/nibcasadedeus/" target="_blank" rel="noopener">Instagram ${arrow}</a><a class="button button-go" href="https://www.youtube.com/@nibcasadedeus" target="_blank" rel="noopener">YouTube ${arrow}</a></div><p class="note">O WhatsApp da Secretaria entra aqui quando a igreja definir o número oficial.</p></section>`
     };
@@ -214,6 +215,10 @@
     if (action.hasAttribute('data-retry-contributions')) { loadContributionHistory(); show('historico', false, false); return; }
     if (PUBLIC && action.hasAttribute('data-review-contributions')) { loadContributionReceipts(); return; }
     if (PUBLIC && action.dataset.confirmContribution) { confirmContributionReceipt(action); return; }
+    if (PUBLIC && action.dataset.treasuryPerson) { loadTreasuryContributor(Number(action.dataset.treasuryPerson)); return; }
+    if (PUBLIC && action.hasAttribute('data-treasury-declaration')) { openTreasuryDeclaration(); return; }
+    if (PUBLIC && action.hasAttribute('data-print-treasury-declaration')) { window.print(); return; }
+    if (PUBLIC && action.hasAttribute('data-close-treasury-declaration')) { state.treasuryContributors.declaration = null; show('contribuintes', false, false); return; }
     if (PUBLIC && action.dataset.reportGift) { reportGiftPayment(action, action.dataset.reportGift, false); return; }
     if (PUBLIC && action.dataset.giftStep === 'obrigado' && state.giftIntent?.txid) {
       reportGiftPayment(action, state.giftIntent.txid, true); return;
@@ -230,6 +235,8 @@
     if (!form.reportValidity()) return;
     const values = new FormData(form);
     if (PUBLIC && form.hasAttribute('data-contribution-receipt')) { submitContributionReceipt(form, values); return; }
+    if (PUBLIC && form.id === 'treasury-contributors-search') { searchTreasuryContributors(String(values.get('nome') || '')); return; }
+    if (PUBLIC && form.id === 'treasury-contributor-year') { loadTreasuryContributor(state.treasuryContributors.personId, String(values.get('ano') || '')); return; }
     if (isManagement() && admin.submit(form, values)) return;
     if (PUBLIC && form.id === 'pil-form') { pilEnviar(form); return; }
     if (PUBLIC && form.id === 'pil-edit-form') { const btn = form.querySelector('[type=submit]'); btn.disabled = true; const body = { id: state.pilSel.id, titulo: String(values.get('titulo') || ''), tema: String(values.get('tema') || ''), passagem: String(values.get('passagem') || ''), texto: String(values.get('texto') || ''), publicar_em: String(values.get('publicar_em') || '') }; if (values.has('transcricao') && String(values.get('transcricao')).trim() !== String(state.pilVer.transcricao || '').trim()) body.transcricao = String(values.get('transcricao')); NibConta.pilulas('editar', body).then(d => { state.pilVer = d.pilula; state.pilEdit = false; state.pil = null; state.pilHomeKey = null; show('pilulas', false, false); announce(d.youtube === false ? 'Pílula atualizada no app. No YouTube o título não mudou; tente salvar de novo mais tarde.' : d.youtube ? 'Pílula atualizada no app e no YouTube.' : 'Pílula atualizada.', d.youtube === false ? 'warning' : 'success', false); }).catch(e => { btn.disabled = false; announce(e.message, 'warning'); }); return; }
