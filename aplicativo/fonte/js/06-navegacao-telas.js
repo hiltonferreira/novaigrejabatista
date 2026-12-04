@@ -212,6 +212,8 @@
     if (action.dataset.cellDay !== undefined) { state.cellDay = action.dataset.cellDay; show('celulas', false, false); const b = content.querySelector('[data-cell-day="' + state.cellDay + '"]'); if (b) b.focus({preventScroll:true}); return; }
     if (action.dataset.historyYear) { state.historyYear = action.dataset.historyYear; show('historico', false, false); content.querySelector('[data-history-year="' + state.historyYear + '"]').focus({preventScroll:true}); return; }
     if (action.hasAttribute('data-retry-contributions')) { loadContributionHistory(); show('historico', false, false); return; }
+    if (PUBLIC && action.hasAttribute('data-review-contributions')) { loadContributionReceipts(); return; }
+    if (PUBLIC && action.dataset.confirmContribution) { confirmContributionReceipt(action); return; }
     if (PUBLIC && action.dataset.reportGift) { reportGiftPayment(action, action.dataset.reportGift, false); return; }
     if (PUBLIC && action.dataset.giftStep === 'obrigado' && state.giftIntent?.txid) {
       reportGiftPayment(action, state.giftIntent.txid, true); return;
@@ -227,6 +229,7 @@
     const form = event.target;
     if (!form.reportValidity()) return;
     const values = new FormData(form);
+    if (PUBLIC && form.hasAttribute('data-contribution-receipt')) { submitContributionReceipt(form, values); return; }
     if (isManagement() && admin.submit(form, values)) return;
     if (PUBLIC && form.id === 'pil-form') { pilEnviar(form); return; }
     if (PUBLIC && form.id === 'pil-edit-form') { const btn = form.querySelector('[type=submit]'); btn.disabled = true; const body = { id: state.pilSel.id, titulo: String(values.get('titulo') || ''), tema: String(values.get('tema') || ''), passagem: String(values.get('passagem') || ''), texto: String(values.get('texto') || ''), publicar_em: String(values.get('publicar_em') || '') }; if (values.has('transcricao') && String(values.get('transcricao')).trim() !== String(state.pilVer.transcricao || '').trim()) body.transcricao = String(values.get('transcricao')); NibConta.pilulas('editar', body).then(d => { state.pilVer = d.pilula; state.pilEdit = false; state.pil = null; state.pilHomeKey = null; show('pilulas', false, false); announce(d.youtube === false ? 'Pílula atualizada no app. No YouTube o título não mudou; tente salvar de novo mais tarde.' : d.youtube ? 'Pílula atualizada no app e no YouTube.' : 'Pílula atualizada.', d.youtube === false ? 'warning' : 'success', false); }).catch(e => { btn.disabled = false; announce(e.message, 'warning'); }); return; }

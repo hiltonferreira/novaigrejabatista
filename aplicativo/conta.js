@@ -5,7 +5,8 @@
   let pessoa = null;
   async function api(acao, body, arquivo = 'conta') {
     const opt = { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Nib': '1' } };
-    if (body !== undefined) { opt.method = 'POST'; opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+    if (body instanceof FormData) { opt.method = 'POST'; opt.body = body; }
+    else if (body !== undefined) { opt.method = 'POST'; opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     let r, d;
     try { r = await fetch('api/' + arquivo + '.php?acao=' + encodeURIComponent(acao.split('&')[0]) + acao.slice(acao.split('&')[0].length), opt); } catch (_) { throw new Error('Sem conexão. Confira a internet e tente de novo.'); }
     try { d = await r.json(); } catch (_) { d = null; }
@@ -41,6 +42,9 @@
     contribuicoes: () => api('lista', undefined, 'contribuicoes'),
     gerarPix: pedido => api('gerar-pix', pedido, 'contribuicoes'),
     informarPix: txid => api('informar-pagamento', { txid }, 'contribuicoes'),
+    enviarComprovante: form => api('enviar', form, 'comprovantes-contribuicao'),
+    comprovantesPendentes: () => api('fila', undefined, 'comprovantes-contribuicao'),
+    confirmarComprovante: dados => api('confirmar', dados, 'comprovantes-contribuicao'),
     sugestao: async body => api('sugestao', body),
     sugestoes: async () => (await api('sugestoes')).sugestoes,
     sugestaoLida: async (id, lida) => api('sugestao-lida', { id, lida }),

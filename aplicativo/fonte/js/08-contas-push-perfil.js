@@ -45,6 +45,7 @@
       state.history = null;
       state.historyLoading = null;
       state.historyError = '';
+      state.contributionReview = null;
     }
     const who = account() ? account().id + '-' + account().papel : '';
     refreshNotices();
