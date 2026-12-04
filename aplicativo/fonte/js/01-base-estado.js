@@ -15,14 +15,15 @@
   root.classList.toggle('is-public', PUBLIC);
   const publicViews = ['inicio','agenda','eventos','generosidade','celulas','caderno','informacoes','avisos','sugestoes'];
   const account = () => (PUBLIC && window.NibConta) ? NibConta.pessoa() : null;
+  const canViewTreasury = () => !!account() && NibConta.papeisReais().includes('tesouraria');
   // Avatar: foto de perfil quando a pessoa tem uma; senão, a inicial do nome (pedido de Hilton, 13/11/2026).
   const avatarHtml = (nome, foto, cls = '') => `<span class="profile-avatar${foto ? ' has-foto' : ''}${cls ? ' ' + cls : ''}" aria-hidden="true">${foto ? `<img src="${escape(foto)}" alt="" loading="lazy" decoding="async">` : escape(String(nome || '?').charAt(0).toUpperCase())}</span>`;
-  const allowedPublic = () => publicViews.concat(account() ? ['cadastro', 'presenca', 'pilulas', 'historico'] : [], account() && NibConta.equipe() ? ['equipe', 'membros', 'membresia', 'cadastros', 'checkin'] : []);
+  const allowedPublic = () => publicViews.concat(account() ? ['cadastro', 'presenca', 'pilulas', 'historico'] : [], account() && NibConta.equipe() ? ['equipe', 'membros', 'membresia', 'cadastros', 'checkin'] : [], canViewTreasury() ? ['contribuintes'] : []);
   const publicNav = () => [['inicio', 'Início'], ['agenda', 'Agenda'], ['eventos', 'Eventos'], ['generosidade', 'Generosidade'], ['celulas', 'Células'], ['caderno', 'Caderno de oração'], ['avisos', 'Avisos da igreja'], ['informacoes', 'Informações'], ['sugestoes', 'Sugestões para o app']]
-    .concat(account() ? [['cadastro', 'Meu cadastro'], ['historico', 'Minhas contribuições'], ['presenca', 'Check-in'], ['pilulas', 'Pílulas de Sabedoria']] : [['entrar', 'Entrar ou criar cadastro']], account() && NibConta.equipe() ? [['equipe', 'Painel da equipe'], ['membros', 'Membros'], ['membresia', 'Membresia'], ['checkin', 'Check-in dos cultos']] : []);
+    .concat(account() ? [['cadastro', 'Meu cadastro'], ['historico', 'Minhas contribuições'], ['presenca', 'Check-in'], ['pilulas', 'Pílulas de Sabedoria']] : [['entrar', 'Entrar ou criar cadastro']], account() && NibConta.equipe() ? [['equipe', 'Painel da equipe'], ['membros', 'Membros'], ['membresia', 'Membresia'], ['checkin', 'Check-in dos cultos']] : [], canViewTreasury() ? [['contribuintes', 'Contribuintes']] : []);
   // Menu do app oficial em blocos, para não virar uma lista comprida sem respiro.
   const teamGroupName = () => ({ secretaria: 'Secretaria da igreja', pastoral: 'Liderança Pastoral', admin: 'Administração' })[account() && account().papel] || 'Equipe da igreja';
-  const publicGroups = items => (g => account() && NibConta.equipe() ? [g[3]].concat(g.slice(0, 3), g.slice(4)) : g)([['Sua conta',['inicio','cadastro','entrar']],['Vida na igreja',['presenca','pilulas','agenda','eventos','celulas','caderno']],['Igreja',['avisos','generosidade','historico','informacoes']],[teamGroupName(),['equipe','membros','membresia','checkin']],['Ajude a melhorar',['sugestoes']]])
+  const publicGroups = items => (g => account() && NibConta.equipe() ? [g[3]].concat(g.slice(0, 3), g.slice(4)) : g)([['Sua conta',['inicio','cadastro','entrar']],['Vida na igreja',['presenca','pilulas','agenda','eventos','celulas','caderno']],['Igreja',['avisos','generosidade','historico','informacoes']],[teamGroupName(),['equipe','membros','membresia','checkin']],['Tesouraria',['contribuintes']],['Ajude a melhorar',['sugestoes']]])
     .map(([label,keys]) => [label, keys.map(k => items.find(([key]) => key === k)).filter(Boolean)]).filter(([,links]) => links.length);
   // Grupos de opções lado a lado (data-seg) no padrão do login: trilho cinza com pílula branca que desliza (pedido de Hilton, 06/11/2026).
   const segPrev = new Map();

@@ -46,6 +46,7 @@
       state.historyLoading = null;
       state.historyError = '';
       state.contributionReview = null;
+      state.treasuryContributors = null;
     }
     const who = account() ? account().id + '-' + account().papel : '';
     refreshNotices();

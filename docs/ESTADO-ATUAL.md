@@ -4,6 +4,8 @@ O Pix gerado por uma pessoa logada grava um lançamento próprio com referência
 
 O membro pode anexar um comprovante ao próprio lançamento. O app converte imagens para WebP e guarda os arquivos no banco. A tesouraria baixa o comprovante, confere o recebimento no extrato e pode confirmar o lançamento de outro membro. O arquivo fica disponível ao titular e à tesouraria.
 
+O resumo anual do membro mostra a quantidade de lançamentos, os valores confirmados por categoria e o valor em conferência. Em Tesouraria → Contribuintes, a equipe autorizada busca pelo nome, consulta os lançamentos por ano e imprime a declaração dos valores confirmados. O app registra as consultas individuais e a geração das declarações.
+
 # Atualização — 28/11/2026: app em produção, organização do servidor
 
 O app da igreja está em produção em https://novaigrejabatista.com.br/app/ (contas reais, banco MySQL). Até 28/11/2026 o código publicado vivia só na branch `claude/project-thread-st9dqx`; o PR de 28/11/2026 traz tudo para a `main`, que passa a ser a base de toda publicação. Organização do servidor, backup automático diário e ambiente de teste: `docs/SERVIDOR-ORGANIZACAO.md`. Código do app em partes: `aplicativo/fonte/LEIA-ME.md`. O registro de 01/11 abaixo é histórico (a versão estática e sem dados foi superada).

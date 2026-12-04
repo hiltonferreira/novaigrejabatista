@@ -71,6 +71,41 @@ try {
     nib_json(200, ['ok' => true, 'lancamento' => nib_contribuicao_publica($r)]);
   }
 
+  if ($metodo === 'POST' && in_array($acao, ['tesouraria-buscar', 'tesouraria-historico', 'tesouraria-declaracao'], true)) {
+    if (!nib_tem_papel($eu, ['tesouraria'])) nib_erro('Área exclusiva da tesouraria.', 403);
+    $d = nib_corpo();
+    if ($acao === 'tesouraria-buscar') {
+      $nome = nib_texto($d['nome'] ?? '', 120);
+      if ($nome === '') nib_erro('Informe o nome do contribuinte.');
+      $busca = strtr($nome, ['!' => '!!', '%' => '!%', '_' => '!_']);
+      $q = $db->prepare("SELECT p.id, p.nome FROM nib_pessoas p WHERE p.nome LIKE ? ESCAPE '!'
+        AND EXISTS (SELECT 1 FROM nib_contribuicoes c WHERE c.pessoa_id = p.id) ORDER BY p.nome, p.id LIMIT 30");
+      $q->execute(['%' . $busca . '%']);
+      nib_json(200, ['ok' => true, 'pessoas' => $q->fetchAll()]);
+    }
+
+    $id = $d['id'] ?? null;
+    $ano = $d['ano'] ?? '';
+    if (!is_int($id) || $id < 1 || !is_string($ano) || !preg_match('/\A[1-9][0-9]{3}\z/', $ano) || $ano === '9999') {
+      nib_erro('Informe o contribuinte e o ano.');
+    }
+    $q = $db->prepare('SELECT p.id, p.nome FROM nib_pessoas p WHERE p.id = ?
+      AND EXISTS (SELECT 1 FROM nib_contribuicoes c WHERE c.pessoa_id = p.id)');
+    $q->execute([$id]);
+    $contribuinte = $q->fetch();
+    if (!$contribuinte) nib_erro('Contribuinte não encontrado.', 404);
+    $declaracao = $acao === 'tesouraria-declaracao';
+    $q = $db->prepare('SELECT c.txid, c.categoria, c.centavos, c.criado_em, c.informado_em, c.confirmado_em
+      FROM nib_contribuicoes c WHERE c.pessoa_id = ? AND c.criado_em >= ? AND c.criado_em < ?'
+      . ($declaracao ? ' AND c.confirmado_em IS NOT NULL' : '') . ' ORDER BY c.criado_em DESC, c.id DESC');
+    $q->execute([$id, $ano . '-01-01', ((int)$ano + 1) . '-01-01']);
+    $lancamentos = $q->fetchAll();
+    if ($declaracao && !$lancamentos) nib_erro('Este contribuinte não tem lançamentos confirmados no ano selecionado.', 409);
+    nib_registrar($pessoa, $declaracao ? 'contribuicao-declaracao' : 'contribuicao-historico', $id, $ano);
+    nib_json(200, ['ok' => true, 'pessoa' => $contribuinte, 'ano' => $ano,
+      'lancamentos' => array_map('nib_contribuicao_publica', $lancamentos)]);
+  }
+
   nib_erro('Ação desconhecida.', 404);
 } catch (Throwable $e) {
   error_log('contribuicoes.php: ' . $e->getMessage());

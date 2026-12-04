@@ -15,14 +15,15 @@
   root.classList.toggle('is-public', PUBLIC);
   const publicViews = ['inicio','agenda','eventos','generosidade','celulas','caderno','informacoes','avisos','sugestoes'];
   const account = () => (PUBLIC && window.NibConta) ? NibConta.pessoa() : null;
+  const canViewTreasury = () => !!account() && NibConta.papeisReais().includes('tesouraria');
   // Avatar: foto de perfil quando a pessoa tem uma; senão, a inicial do nome (pedido de Hilton, 13/11/2026).
   const avatarHtml = (nome, foto, cls = '') => `<span class="profile-avatar${foto ? ' has-foto' : ''}${cls ? ' ' + cls : ''}" aria-hidden="true">${foto ? `<img src="${escape(foto)}" alt="" loading="lazy" decoding="async">` : escape(String(nome || '?').charAt(0).toUpperCase())}</span>`;
-  const allowedPublic = () => publicViews.concat(account() ? ['cadastro', 'presenca', 'pilulas', 'historico'] : [], account() && NibConta.equipe() ? ['equipe', 'membros', 'membresia', 'cadastros', 'checkin'] : []);
+  const allowedPublic = () => publicViews.concat(account() ? ['cadastro', 'presenca', 'pilulas', 'historico'] : [], account() && NibConta.equipe() ? ['equipe', 'membros', 'membresia', 'cadastros', 'checkin'] : [], canViewTreasury() ? ['contribuintes'] : []);
   const publicNav = () => [['inicio', 'Início'], ['agenda', 'Agenda'], ['eventos', 'Eventos'], ['generosidade', 'Generosidade'], ['celulas', 'Células'], ['caderno', 'Caderno de oração'], ['avisos', 'Avisos da igreja'], ['informacoes', 'Informações'], ['sugestoes', 'Sugestões para o app']]
-    .concat(account() ? [['cadastro', 'Meu cadastro'], ['historico', 'Minhas contribuições'], ['presenca', 'Check-in'], ['pilulas', 'Pílulas de Sabedoria']] : [['entrar', 'Entrar ou criar cadastro']], account() && NibConta.equipe() ? [['equipe', 'Painel da equipe'], ['membros', 'Membros'], ['membresia', 'Membresia'], ['checkin', 'Check-in dos cultos']] : []);
+    .concat(account() ? [['cadastro', 'Meu cadastro'], ['historico', 'Minhas contribuições'], ['presenca', 'Check-in'], ['pilulas', 'Pílulas de Sabedoria']] : [['entrar', 'Entrar ou criar cadastro']], account() && NibConta.equipe() ? [['equipe', 'Painel da equipe'], ['membros', 'Membros'], ['membresia', 'Membresia'], ['checkin', 'Check-in dos cultos']] : [], canViewTreasury() ? [['contribuintes', 'Contribuintes']] : []);
   // Menu do app oficial em blocos, para não virar uma lista comprida sem respiro.
   const teamGroupName = () => ({ secretaria: 'Secretaria da igreja', pastoral: 'Liderança Pastoral', admin: 'Administração' })[account() && account().papel] || 'Equipe da igreja';
-  const publicGroups = items => (g => account() && NibConta.equipe() ? [g[3]].concat(g.slice(0, 3), g.slice(4)) : g)([['Sua conta',['inicio','cadastro','entrar']],['Vida na igreja',['presenca','pilulas','agenda','eventos','celulas','caderno']],['Igreja',['avisos','generosidade','historico','informacoes']],[teamGroupName(),['equipe','membros','membresia','checkin']],['Ajude a melhorar',['sugestoes']]])
+  const publicGroups = items => (g => account() && NibConta.equipe() ? [g[3]].concat(g.slice(0, 3), g.slice(4)) : g)([['Sua conta',['inicio','cadastro','entrar']],['Vida na igreja',['presenca','pilulas','agenda','eventos','celulas','caderno']],['Igreja',['avisos','generosidade','historico','informacoes']],[teamGroupName(),['equipe','membros','membresia','checkin']],['Tesouraria',['contribuintes']],['Ajude a melhorar',['sugestoes']]])
     .map(([label,keys]) => [label, keys.map(k => items.find(([key]) => key === k)).filter(Boolean)]).filter(([,links]) => links.length);
   // Grupos de opções lado a lado (data-seg) no padrão do login: trilho cinza com pílula branca que desliza (pedido de Hilton, 06/11/2026).
   const segPrev = new Map();
@@ -317,7 +318,7 @@
     </details></div>`;
   }
   function contributionReceiptsReview() {
-    if (!PUBLIC || !NibConta.papeisReais().includes('tesouraria')) return '';
+    if (!canViewTreasury()) return '';
     const review = state.contributionReview;
     const rows = review?.fila?.map(item => `<li><p><strong>${escape(item.nome)}</strong><br>${escape(item.categoria)} · ${money(item.amount)} · ${escape(shortDate(item.day))}<br>Referência Pix ${escape(item.txid)}</p>
       <a href="${receiptUrl(item.txid, item.versao)}" download>Baixar comprovante</a>
@@ -410,16 +411,14 @@
     const currentYear = NibDaily.dayKey(new Date()).slice(0,4);
     const years = [...new Set([currentYear, ...state.history.map(x => x.day.slice(0,4))])].sort().reverse();
     if (!years.includes(state.historyYear)) state.historyYear = years[0] || NibDaily.dayKey(new Date()).slice(0,4);
-    const year = state.historyYear, items = yearItems(year), ok = items.filter(x => x.status === 'ok');
+    const year = state.historyYear, items = yearItems(year), ok = contributionPayments(items);
+    const pending = items.filter(item => item.status === 'reported' || (!PUBLIC && item.status === 'pending'));
+    const count = items.length === 1 ? '1 lançamento' : items.length + ' lançamentos';
     const chips = years.map(y => `<button type="button" class="history-year${y === year ? ' is-active' : ''}" data-history-year="${y}" aria-pressed="${y === year}">${y}</button>`).join('');
-    const parts = ['Dízimo','Oferta','Campanha'].map(type => {
-      const total = historyTotal(ok.filter(item => item.type === type));
-      return `<div><dt>${escape(typeLabel(type))}</dt><dd>${money(total)}</dd></div>`;
-    }).join('');
     const months = []; for (const x of items) { const m = x.day.slice(0,7); let g = months.find(g => g.m === m); if (!g) months.push(g = { m, list: [] }); g.list.push(x); }
     const monthName = m => new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Porto_Velho',month:'long'}).format(new Date(m+'-15T12:00:00-04:00'));
-    const rows = months.map(g => `<li class="history-month"><h3>${escape(monthName(g.m))}</h3><ul>${g.list.map(x => `<li><span class="admin-when"><small>${escape(monthShort(x.day))}</small><strong>${x.day.slice(8)}</strong></span><span class="history-what"><b>${escape(typeLabel(x.type))}</b><small><span class="history-status${x.status === 'ok' ? '' : ' is-pending'}">${({ok:'Confirmado',reported:'Realizado por você',pending:'Aguardando confirmação'})[x.status]}</span> · Pix${x.app ? ' pelo app' : ''}</small>${PUBLIC && x.txid ? `<small>Referência Pix ${escape(x.txid)}</small>` : ''}${PUBLIC && x.status === 'pending' ? `<button type="button" class="auth-link" data-report-gift="${escape(x.txid)}">Já fiz o Pix</button>` : ''}</span><strong class="history-amount">${money(x.amount)}</strong>${contributionReceipt(x)}</li>`).join('')}</ul></li>`).join('');
-    return `<div class="history-years" role="group" aria-label="Ano" data-seg="anos">${chips}</div><div class="history-layout"><section class="box history-summary" aria-labelledby="history-total-title"><span class="label">TOTAL CONFIRMADO DE ${year}</span><h2 id="history-total-title" class="history-total">${money(historyTotal(ok))}</h2><p class="history-total-note">${ok.length} ${ok.length === 1 ? 'contribuição confirmada' : 'contribuições confirmadas'}.</p><dl class="bank-details history-parts">${parts}</dl>${button('Contribuir agora','generosidade',true)}</section><section class="box history-list" aria-labelledby="history-list-title"><h2 id="history-list-title">Lançamentos</h2>${rows ? `<ul class="history-months">${rows}</ul>` : '<p class="gift-intro">Nenhuma contribuição neste ano.</p>'}</section></div><section class="box history-how"><h2>Como o histórico funciona</h2><p>Depois de pagar no banco, toque em Já fiz o Pix. A contribuição entra no total do ano após a conferência da tesouraria.</p>${PUBLIC ? '' : '<p class="note">Demonstração com dados fictícios.</p>'}</section>${contributionReceiptsReview()}`;
+    const rows = months.map(g => `<li class="history-month"><h3>${escape(monthName(g.m))}</h3><ul>${g.list.map(x => `<li><span class="admin-when"><small>${escape(monthShort(x.day))}</small><strong>${x.day.slice(8)}</strong></span><span class="history-what"><b>${escape(typeLabel(x.type))}</b><small><span class="history-status${x.status === 'ok' ? '' : ' is-pending'}">${contributionStatus[x.status]}</span> · Pix${x.app ? ' pelo app' : ''}</small>${PUBLIC && x.txid ? `<small>Referência Pix ${escape(x.txid)}</small>` : ''}${PUBLIC && x.status === 'pending' ? `<button type="button" class="auth-link" data-report-gift="${escape(x.txid)}">Já fiz o Pix</button>` : ''}</span><strong class="history-amount">${money(x.amount)}</strong>${contributionReceipt(x)}</li>`).join('')}</ul></li>`).join('');
+    return `<div class="history-years" role="group" aria-label="Ano" data-seg="anos">${chips}</div><div class="history-layout"><section class="box history-summary" aria-labelledby="history-total-title"><span class="label">RESUMO DE ${year}</span><h2 id="history-total-title" class="history-total">${money(historyTotal(ok))}</h2><p class="history-total-note">Total confirmado · ${count}</p><dl class="bank-details history-parts"><div><dt>Em conferência</dt><dd>${money(historyTotal(pending))}</dd></div>${contributionParts(ok)}</dl>${button('Contribuir agora','generosidade',true)}</section><section class="box history-list" aria-labelledby="history-list-title"><h2 id="history-list-title">Lançamentos</h2>${rows ? `<ul class="history-months">${rows}</ul>` : '<p class="gift-intro">Nenhuma contribuição neste ano.</p>'}</section></div><section class="box history-how"><h2>Como o histórico funciona</h2><p>Depois de pagar no banco, toque em Já fiz o Pix. A contribuição entra no total do ano após a conferência da tesouraria.</p>${PUBLIC ? '' : '<p class="note">Demonstração com dados fictícios.</p>'}</section>${contributionReceiptsReview()}`;
   }
   function giftBack() {
     const prev = ({valor:'finalidade', confirmar:'valor', pix: PUBLIC ? 'valor' : 'confirmar'})[state.giftStep || 'finalidade'];
@@ -784,6 +783,86 @@
     const form = team ? `<section class="box aviso-form-box"><span class="label">NOVO AVISO</span><h2>Publicar para toda a igreja</h2><form id="aviso-form" class="aviso-form"><label>Título<input name="titulo" maxlength="120" required placeholder="Ex.: Culto de Santa Ceia"></label><label>Aviso<textarea name="texto" rows="4" maxlength="1500" required placeholder="Escreva o aviso como ele deve aparecer para a igreja."></textarea></label><label>Link (opcional)<input name="link" type="url" maxlength="300" placeholder="https://"></label><label>Mostrar até<input name="ate" type="date" required min="${NibDaily.dayKey(new Date())}" value="${NibDaily.dayKey(new Date(Date.now() + 7 * 864e5))}"></label><label class="check"><input type="checkbox" name="fixado"><span>Fixar no topo</span></label><label class="check"><input type="checkbox" name="notificar" checked><span>Enviar notificação no celular de quem ativou</span></label><div class="form-actions"><button type="submit" class="action">Publicar aviso</button></div></form></section>` : '';
     const list = state.avisos.length ? `<ul class="aviso-list">${state.avisos.map(a => `<li class="aviso-card${a.fixado ? ' is-pinned' : ''}"><div class="aviso-top"><span class="aviso-icon" aria-hidden="true">${navIcon('comunicados')}</span><div><h3>${escape(a.titulo)}</h3><small>${a.fixado ? 'Fixado · ' : ''}${escape(avisoData(a.criado_em))}${a.autor ? ' · por ' + escape(a.autor) : ''}</small></div></div><p>${escape(a.texto).replace(/\n/g, '<br>')}</p>${a.link ? `<a class="button button-go" href="${escape(a.link)}" target="_blank" rel="noopener">Saiba mais ${arrow}</a>` : ''}${team ? `<button type="button" class="aviso-remove" data-aviso-remove="${a.id}">Remover aviso</button>` : ''}</li>`).join('')}</ul>` : `<section class="box"><p class="event-empty">${state.avisosErro ? escape(state.avisosErro) : 'Nenhum aviso no momento. Quando a igreja publicar, ele aparece aqui e no sino.'}</p></section>`;
     return form + list;
+  }
+  const treasuryYear = () => NibDaily.dayKey(new Date()).slice(0, 4);
+  const contributionTypes = ['Dízimo', 'Oferta', 'Campanha'];
+  const contributionStatus = { ok: 'Confirmado', reported: 'Realizado por você', pending: 'Aguardando confirmação' };
+  const treasuryStatus = { ...contributionStatus, reported: 'Em conferência', pending: 'Pix gerado' };
+  const contributionPayments = items => items.filter(item => item.status === 'ok');
+
+  function contributionParts(items) {
+    return contributionTypes.map(type => `<div><dt>${escape(typeLabel(type))}</dt><dd>${money(historyTotal(items.filter(item => item.type === type)))}</dd></div>`).join('');
+  }
+
+  function treasuryContributorsPage() {
+    if (!canViewTreasury()) return '';
+    const t = state.treasuryContributors || {};
+    const found = t.people?.map(person => `<li><button type="button" class="tes-giver${Number(person.id) === t.personId ? ' is-active' : ''}" data-treasury-person="${Number(person.id)}" aria-pressed="${Number(person.id) === t.personId}"><strong>${escape(person.nome)}</strong></button></li>`).join('');
+    const search = `<section class="box dash-box"><h2>Buscar contribuinte</h2><form class="tes-search" id="treasury-contributors-search"><label for="treasury-contributor-name">Nome</label><input id="treasury-contributor-name" name="nome" type="search" value="${escape(t.name || '')}" maxlength="120" required><button type="submit" class="action">Buscar</button></form>
+      ${t.people ? found ? `<ul class="tes-giver-list">${found}</ul>` : '<p>Nenhum contribuinte encontrado.</p>' : ''}
+    </section>`;
+    const history = t.personId ? treasuryContributorHistory(t) : '<section class="box tes-empty"><p>Selecione um contribuinte para consultar o histórico.</p></section>';
+    return `<div role="status">${t.loading ? '<p>Carregando…</p>' : ''}${t.error ? `<p>${escape(t.error)}</p>` : ''}</div><div class="tes-givers-layout">${search}${history}</div>${t.declaration ? treasuryDeclaration(t.declaration) : ''}`;
+  }
+
+  function treasuryContributorHistory(t) {
+    const year = t.year || treasuryYear();
+    const person = t.history?.pessoa || t.people?.find(p => Number(p.id) === t.personId);
+    const items = t.history?.lancamentos || [];
+    const confirmed = contributionPayments(items);
+    const pending = items.filter(item => item.status === 'reported');
+    const rows = items.map(item => `<tr><td>${escape(shortDate(item.day))}</td><td>${escape(typeLabel(item.type))}</td><td>${escape(treasuryStatus[item.status])}</td><td class="num">${money(item.amount)}</td></tr>`).join('');
+    return `<section class="box dash-box"><h2>${escape(person?.nome || 'Histórico individual')}</h2>
+      <form class="tes-search" id="treasury-contributor-year"><label for="treasury-year">Ano</label><input id="treasury-year" type="number" name="ano" value="${escape(year)}" min="1000" max="${treasuryYear()}" required><button type="submit" class="action">Consultar</button></form>
+      ${t.history ? `<dl class="bank-details history-parts"><div><dt>Total confirmado</dt><dd>${money(historyTotal(confirmed))}</dd></div><div><dt>Em conferência</dt><dd>${money(historyTotal(pending))}</dd></div>${contributionParts(confirmed)}</dl>
+      ${rows ? `<div class="tes-table-wrap"><table class="tes-table is-compact"><thead><tr><th>Data</th><th>Categoria</th><th>Situação</th><th class="num">Valor</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p>Nenhum lançamento no ano selecionado.</p>'}
+      ${confirmed.length ? '<button type="button" class="action" data-treasury-declaration>Gerar declaração anual</button>' : ''}` : ''}
+    </section>`;
+  }
+
+  function treasuryDeclaration(declaration) {
+    const confirmed = declaration.lancamentos;
+    return `<section class="box tes-print tes-decl" aria-labelledby="treasury-declaration-title">
+      <div class="tes-decl-head"><img src="assets/logo.svg" alt="" width="90" height="38"><div><strong>Nova Igreja Batista</strong><small>CNPJ 40.518.758/0001-30 · Ariquemes, RO</small></div></div>
+      <h2 id="treasury-declaration-title" tabindex="-1">Declaração anual de contribuições · ${escape(declaration.ano)}</h2>
+      <p>Declaramos que <strong>${escape(declaration.pessoa.nome)}</strong> tem contribuições confirmadas pela Nova Igreja Batista no ano de ${escape(declaration.ano)}, no total de <strong>${money(historyTotal(confirmed))}</strong>.</p>
+      <dl class="bank-details history-parts">${contributionParts(confirmed)}</dl>
+      <div class="tes-sign"><span>Tesouraria</span><span>Pastor presidente</span></div>
+      <div class="tes-actions tes-noprint"><button type="button" class="action" data-print-treasury-declaration>Imprimir ou salvar em PDF</button><button type="button" class="action" data-close-treasury-declaration>Fechar declaração</button></div>
+    </section>`;
+  }
+
+  async function searchTreasuryContributors(name) {
+    const t = { name: name.trim(), loading: true };
+    state.treasuryContributors = t;
+    await runTreasuryQuery(t, async () => { t.people = (await NibConta.buscarContribuintes(t.name)).pessoas; });
+  }
+
+  async function loadTreasuryContributor(id, year = treasuryYear()) {
+    const t = { ...state.treasuryContributors, personId: id, year, history: null, declaration: null, error: '', loading: true };
+    state.treasuryContributors = t;
+    await runTreasuryQuery(t, async () => { t.history = await NibConta.historicoContribuinte({ id, ano: year }); });
+  }
+
+  async function openTreasuryDeclaration() {
+    const t = { ...state.treasuryContributors, error: '', declaration: null, loading: true };
+    state.treasuryContributors = t;
+    await runTreasuryQuery(t, async () => {
+      t.declaration = await NibConta.declararContribuinte({ id: t.personId, ano: t.year });
+    });
+    if (state.treasuryContributors === t && state.view === 'contribuintes') document.getElementById('treasury-declaration-title')?.focus();
+  }
+
+  async function runTreasuryQuery(t, run) {
+    show('contribuintes', false, false);
+    try {
+      await run();
+    } catch (error) {
+      t.error = error.message;
+    } finally {
+      t.loading = false;
+      if (state.treasuryContributors === t && state.view === 'contribuintes') show('contribuintes', false, false);
+    }
   }
   // Pílulas de Sabedoria (pedido de Hilton, 08/11/2026): vídeos curtos do pastor, enviados pelo app direto para o YouTube da igreja (não listado).
   // A igreja assiste aqui dentro e busca por título, tema, passagem ou pelas palavras faladas (legenda automática do YouTube).
@@ -1224,7 +1303,7 @@
   }
   function renderNavigation() {
     const items = isManagement() ? admin.views() : PUBLIC ? publicNav() : navigation;
-    const context = isManagement() ? state.context : PUBLIC ? 'pub-' + (account() ? account().id + '-' + account().papel : 'anon') : 'membro';
+    const context = isManagement() ? state.context : PUBLIC ? 'pub-' + (account() ? account().id + '-' + account().papel + '-' + canViewTreasury() : 'anon') : 'membro';
     for (const nav of [document.getElementById('navigation'), document.getElementById('mobile-navigation')]) {
       if (nav.dataset.context !== context) {
         if (nav.id === 'navigation') { const link = ([key,label]) => `<a href="#${key}" data-view="${key}" aria-label="${label}">${navIcon(key)}<span>${label}</span></a>`; nav.innerHTML = PUBLIC && !isManagement() ? publicGroups(items).map(([label,links], i) => `<div class="nav-group"><span class="nav-group-label">${label}</span>${links.map(link).join('')}</div>`).join('') : items.map(link).join(''); }
@@ -1265,7 +1344,7 @@
     if (PUBLIC && record && state.view === 'historico') loadContributionHistory();
     root.dataset.view = state.view;
     document.getElementById('mobile-return').hidden = state.view === 'inicio' || (isManagement() && state.view === 'gestao') || (state.view === 'equipe' && !!publicTeamBar());
-    const [eyebrow, title, description] = (isManagement() && admin.pageLabels(state.view)) || labels[state.view];
+    const [eyebrow, title, description] = (isManagement() && admin.pageLabels(state.view)) || labels[state.view] || admin.labels[state.view];
     document.getElementById('eyebrow').textContent = eyebrow;
     document.getElementById('heading').textContent = state.view === 'inicio' ? (PUBLIC ? (account() ? `Olá, ${account().primeiro}! Que bom ter você aqui.` : title) : title.replace('Jéssica', state.member.first)) : title;
     document.getElementById('description').textContent = description;
@@ -1313,6 +1392,7 @@
       eventos: () => `${eventCards()}${PUBLIC && account() ? myRegistrations() : legacyRegsBox()}`,
       celulas: () => cellsPage(),
       historico: () => historyPage(),
+      contribuintes: () => treasuryContributorsPage(),
       generosidade: () => `${(state.giftStep || 'finalidade') === 'finalidade' && (!PUBLIC || account()) ? historyPeek() : ''}<div class="giving-layout${(state.giftStep || 'finalidade') === 'finalidade' ? '' : ' is-flow'}"><section class="box gift-box" aria-labelledby="gift-step-title">${giftFlow()}</section>${(state.giftStep || 'finalidade') === 'finalidade' ? `<section class="box giving-details"><h2>Outras formas de contribuir</h2><p class="giving-church">Se preferir, faça o Pix direto no app do seu banco com os dados oficiais da igreja, os mesmos do site.</p><dl class="bank-details"><div><dt>Pix (CNPJ)</dt><dd>40.518.758/0001-30</dd></div><div><dt>Banco</dt><dd>Sicoob</dd></div><div><dt>Agência / Conta</dt><dd>3315 / 51.404-7</dd></div></dl><figure class="church-qr church-qr-open"><img src="assets/pix-qrcode.png" alt="QR Code Pix oficial da Nova Igreja Batista" width="200" height="200"><figcaption>Abra o app do seu banco e escaneie o QR Code para fazer o Pix.</figcaption><button type="button" class="action church-pix-copy" id="church-pix-copy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h10v10H9z M5 15V5h10"/></svg><span>Copiar código Pix</span></button><small class="church-pix-note">Depois, cole em Pix copia e cola e informe o valor no app do banco.</small></figure></section>` : ''}</div>`,
       informacoes: () => PUBLIC ? siteInfoPage() : `${admin.infoProgram()}<section class="box church-contact"><h2>Endereço e contato</h2><p class="church-address"><strong>Nova Igreja Batista</strong>Rua França, 1409 · Áreas Especiais 01<br>Ariquemes, RO · 76870-013</p><div class="form-actions"><a class="button button-go" href="https://www.google.com/maps/search/?api=1&amp;query=Nova%20Igreja%20Batista%20Rua%20Fran%C3%A7a%201409%20Ariquemes%20RO" target="_blank" rel="noopener">Abrir no mapa ${arrow}</a><a class="button button-go" href="https://www.instagram.com/nibcasadedeus/" target="_blank" rel="noopener">Instagram ${arrow}</a><a class="button button-go" href="https://www.youtube.com/@nibcasadedeus" target="_blank" rel="noopener">YouTube ${arrow}</a></div><p class="note">O WhatsApp da Secretaria entra aqui quando a igreja definir o número oficial.</p></section>`
     };
@@ -1429,6 +1509,10 @@
     if (action.hasAttribute('data-retry-contributions')) { loadContributionHistory(); show('historico', false, false); return; }
     if (PUBLIC && action.hasAttribute('data-review-contributions')) { loadContributionReceipts(); return; }
     if (PUBLIC && action.dataset.confirmContribution) { confirmContributionReceipt(action); return; }
+    if (PUBLIC && action.dataset.treasuryPerson) { loadTreasuryContributor(Number(action.dataset.treasuryPerson)); return; }
+    if (PUBLIC && action.hasAttribute('data-treasury-declaration')) { openTreasuryDeclaration(); return; }
+    if (PUBLIC && action.hasAttribute('data-print-treasury-declaration')) { window.print(); return; }
+    if (PUBLIC && action.hasAttribute('data-close-treasury-declaration')) { state.treasuryContributors.declaration = null; show('contribuintes', false, false); return; }
     if (PUBLIC && action.dataset.reportGift) { reportGiftPayment(action, action.dataset.reportGift, false); return; }
     if (PUBLIC && action.dataset.giftStep === 'obrigado' && state.giftIntent?.txid) {
       reportGiftPayment(action, state.giftIntent.txid, true); return;
@@ -1445,6 +1529,8 @@
     if (!form.reportValidity()) return;
     const values = new FormData(form);
     if (PUBLIC && form.hasAttribute('data-contribution-receipt')) { submitContributionReceipt(form, values); return; }
+    if (PUBLIC && form.id === 'treasury-contributors-search') { searchTreasuryContributors(String(values.get('nome') || '')); return; }
+    if (PUBLIC && form.id === 'treasury-contributor-year') { loadTreasuryContributor(state.treasuryContributors.personId, String(values.get('ano') || '')); return; }
     if (isManagement() && admin.submit(form, values)) return;
     if (PUBLIC && form.id === 'pil-form') { pilEnviar(form); return; }
     if (PUBLIC && form.id === 'pil-edit-form') { const btn = form.querySelector('[type=submit]'); btn.disabled = true; const body = { id: state.pilSel.id, titulo: String(values.get('titulo') || ''), tema: String(values.get('tema') || ''), passagem: String(values.get('passagem') || ''), texto: String(values.get('texto') || ''), publicar_em: String(values.get('publicar_em') || '') }; if (values.has('transcricao') && String(values.get('transcricao')).trim() !== String(state.pilVer.transcricao || '').trim()) body.transcricao = String(values.get('transcricao')); NibConta.pilulas('editar', body).then(d => { state.pilVer = d.pilula; state.pilEdit = false; state.pil = null; state.pilHomeKey = null; show('pilulas', false, false); announce(d.youtube === false ? 'Pílula atualizada no app. No YouTube o título não mudou; tente salvar de novo mais tarde.' : d.youtube ? 'Pílula atualizada no app e no YouTube.' : 'Pílula atualizada.', d.youtube === false ? 'warning' : 'success', false); }).catch(e => { btn.disabled = false; announce(e.message, 'warning'); }); return; }
@@ -1899,6 +1985,7 @@
       state.historyLoading = null;
       state.historyError = '';
       state.contributionReview = null;
+      state.treasuryContributors = null;
     }
     const who = account() ? account().id + '-' + account().papel : '';
     refreshNotices();
@@ -2152,7 +2239,7 @@
     return all.filter(p => (st === 'todos' || eqSituacao(p) === st) && (!cel || (cel === '-' ? !p.celula : p.celula === cel)) && (!state.memBday || String(p.nascimento || '').slice(5, 7) === mes)
       && (!q || eqFold(p.nome).includes(q) || eqFold(p.email).includes(q) || (dig.length >= 4 && String(p.celular).includes(dig))));
   }
-  const EQ_PAPEIS = [['membro', 'Membro', 'Usa o app normalmente, sem área da equipe.'], ['secretaria', 'Secretaria', 'Membros, confirmação de membros, membresia, check-in e avisos. Exporta a lista.'], ['pastoral', 'Liderança Pastoral', 'Tudo da equipe, mais CPF, sugestões e local do check-in.'], ['tesouraria', 'Tesouraria', 'Reservado para as telas da Tesouraria (Fase 3). Por enquanto usa o app como membro.'], ['admin', 'Administração', 'Acesso completo, inclusive mudar o perfil das pessoas.']];
+  const EQ_PAPEIS = [['membro', 'Membro', 'Usa o app normalmente, sem área da equipe.'], ['secretaria', 'Secretaria', 'Membros, confirmação de membros, membresia, check-in e avisos. Exporta a lista.'], ['pastoral', 'Liderança Pastoral', 'Tudo da equipe, mais CPF, sugestões e local do check-in.'], ['tesouraria', 'Tesouraria', 'Conferência de comprovantes, histórico individual e declaração anual de contribuições.'], ['admin', 'Administração', 'Acesso completo, inclusive mudar o perfil das pessoas.']];
   // Só quem é admin de verdade (e não está em "Ver o app como") vê e muda o perfil.
   const eqPapeisDe = p => { const l = Array.isArray(p.papeis) && p.papeis.length ? p.papeis : [p.papel || 'membro']; return EQ_PAPEIS.map(x => x[0]).filter(k => l.includes(k)); };
   function eqPapelBox(p) {
