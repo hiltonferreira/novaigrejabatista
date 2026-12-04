@@ -304,18 +304,34 @@
   const shortDate = key => new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Porto_Velho',day:'2-digit',month:'short'}).format(new Date(key+'T12:00:00-04:00')).replace('.','');
   const yearItems = year => state.history.filter(x => x.day.startsWith(year)).sort((a, b) => b.day.localeCompare(a.day));
   const historyTotal = items => items.reduce((total, item) => total + Math.round(item.amount * 100), 0) / 100;
+  async function loadContributionHistory() {
+    const personId = account()?.id;
+    if (!personId || state.historyLoading) return;
+    const request = {};
+    state.historyLoading = request;
+    state.historyError = '';
+    try {
+      const data = await NibConta.contribuicoes();
+      if (state.historyLoading === request && account()?.id === personId) state.history = data.lancamentos;
+    } catch (error) {
+      if (state.historyLoading === request && account()?.id === personId) state.historyError = error.message;
+    } finally {
+      if (state.historyLoading === request && account()?.id === personId) {
+        state.historyLoading = null;
+        if (state.view === 'historico') show('historico', false, false);
+      }
+    }
+  }
   function historyPeek() {
     if (state.history === null) return `<section class="box history-peek"><h2>Minhas contribuições</h2>${button('Ver histórico','historico')}</section>`;
     const year = NibDaily.dayKey(new Date()).slice(0,4), items = yearItems(year).filter(item => item.status === 'ok'), last = items[0];
     return `<section class="box history-peek" aria-labelledby="history-peek-title"><div class="history-peek-text"><span class="label">MINHAS CONTRIBUIÇÕES</span><h2 id="history-peek-title">${items.length ? `Em ${year} você fez ${items.length} ${items.length === 1 ? 'contribuição' : 'contribuições'}` : `Suas contribuições de ${year}`}</h2>${last ? `<p>Última: ${escape(typeLabel(last.type))} em ${escape(shortDate(last.day))} · efetuado.</p>` : '<p>Nenhuma contribuição registrada neste ano.</p>'}</div>${button('Ver histórico','historico')}</section>`;
   }
   function historyPage() {
-    if (state.history === null) return `<section class="box history-summary" aria-labelledby="history-total-title">
-      <span class="label">TOTAL DO ANO</span>
-      <h2 id="history-total-title" class="history-total">Indisponível</h2>
-      <p class="history-total-note">O histórico ficará disponível quando os registros da tesouraria forem integrados ao app.</p>
-      ${button('Voltar para Generosidade','generosidade')}
-    </section>`;
+    if (state.history === null) {
+      if (!state.historyError) loadContributionHistory();
+      return `<section class="box history-summary"><p role="status">${state.historyError ? escape(state.historyError) : 'Carregando suas contribuições…'}</p>${state.historyError ? '<button type="button" class="action" data-retry-contributions>Tentar novamente</button>' : ''}</section>`;
+    }
     if (state.giftStep === 'obrigado') { state.giftStep = 'finalidade'; state.giftAmount = null; }
     const currentYear = NibDaily.dayKey(new Date()).slice(0,4);
     const years = [...new Set([currentYear, ...state.history.map(x => x.day.slice(0,4))])].sort().reverse();
@@ -328,12 +344,71 @@
     }).join('');
     const months = []; for (const x of items) { const m = x.day.slice(0,7); let g = months.find(g => g.m === m); if (!g) months.push(g = { m, list: [] }); g.list.push(x); }
     const monthName = m => new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Porto_Velho',month:'long'}).format(new Date(m+'-15T12:00:00-04:00'));
-    const rows = months.map(g => `<li class="history-month"><h3>${escape(monthName(g.m))}</h3><ul>${g.list.map(x => `<li><span class="admin-when"><small>${escape(monthShort(x.day))}</small><strong>${x.day.slice(8)}</strong></span><span class="history-what"><b>${escape(typeLabel(x.type))}</b><small><span class="history-status${x.status === 'ok' ? '' : ' is-pending'}">${x.status === 'ok' ? 'Efetuado' : 'Em conferência'}</span> · Pix${x.app ? ' pelo app' : ''}</small></span><strong class="history-amount">${money(x.amount)}</strong></li>`).join('')}</ul></li>`).join('');
-    return `<div class="history-years" role="group" aria-label="Ano" data-seg="anos">${chips}</div><div class="history-layout"><section class="box history-summary" aria-labelledby="history-total-title"><span class="label">TOTAL CONFIRMADO DE ${year}</span><h2 id="history-total-title" class="history-total">${money(historyTotal(ok))}</h2><p class="history-total-note">${ok.length} ${ok.length === 1 ? 'contribuição confirmada' : 'contribuições confirmadas'}.</p><dl class="bank-details history-parts">${parts}</dl>${button('Contribuir agora','generosidade',true)}</section><section class="box history-list" aria-labelledby="history-list-title"><h2 id="history-list-title">Lançamentos</h2>${rows ? `<ul class="history-months">${rows}</ul>` : '<p class="gift-intro">Nenhuma contribuição neste ano.</p>'}</section></div><section class="box history-how"><h2>Como o histórico funciona</h2><p>Lançamentos em conferência aparecem na lista. O total do ano considera apenas contribuições confirmadas.</p><p class="note">Demonstração com dados fictícios.</p></section>`;
+    const rows = months.map(g => `<li class="history-month"><h3>${escape(monthName(g.m))}</h3><ul>${g.list.map(x => `<li><span class="admin-when"><small>${escape(monthShort(x.day))}</small><strong>${x.day.slice(8)}</strong></span><span class="history-what"><b>${escape(typeLabel(x.type))}</b><small><span class="history-status${x.status === 'ok' ? '' : ' is-pending'}">${({ok:'Confirmado',reported:'Realizado por você',pending:'Aguardando confirmação'})[x.status]}</span> · Pix${x.app ? ' pelo app' : ''}</small>${PUBLIC && x.txid ? `<small>Referência Pix ${escape(x.txid)}</small>` : ''}${PUBLIC && x.status === 'pending' ? `<button type="button" class="auth-link" data-report-gift="${escape(x.txid)}">Já fiz o Pix</button>` : ''}</span><strong class="history-amount">${money(x.amount)}</strong></li>`).join('')}</ul></li>`).join('');
+    return `<div class="history-years" role="group" aria-label="Ano" data-seg="anos">${chips}</div><div class="history-layout"><section class="box history-summary" aria-labelledby="history-total-title"><span class="label">TOTAL CONFIRMADO DE ${year}</span><h2 id="history-total-title" class="history-total">${money(historyTotal(ok))}</h2><p class="history-total-note">${ok.length} ${ok.length === 1 ? 'contribuição confirmada' : 'contribuições confirmadas'}.</p><dl class="bank-details history-parts">${parts}</dl>${button('Contribuir agora','generosidade',true)}</section><section class="box history-list" aria-labelledby="history-list-title"><h2 id="history-list-title">Lançamentos</h2>${rows ? `<ul class="history-months">${rows}</ul>` : '<p class="gift-intro">Nenhuma contribuição neste ano.</p>'}</section></div><section class="box history-how"><h2>Como o histórico funciona</h2><p>Depois de pagar no banco, toque em Já fiz o Pix. A contribuição entra no total do ano após a conferência da tesouraria.</p>${PUBLIC ? '' : '<p class="note">Demonstração com dados fictícios.</p>'}</section>`;
   }
   function giftBack() {
     const prev = ({valor:'finalidade', confirmar:'valor', pix: PUBLIC ? 'valor' : 'confirmar'})[state.giftStep || 'finalidade'];
     return prev ? `<button type="button" class="button-back gift-back" data-gift-step="${prev}">${backArrow}<span>Voltar</span></button>` : '';
+  }
+  async function saveGiftPix(form, centavos) {
+    const personId = account().id;
+    const categoria = {'Dízimo':'dizimo', 'Oferta':'oferta', 'Campanha':'campanha'}[state.gift];
+    let intent = state.giftIntent;
+    if (intent?.saving) return;
+    if (!intent || intent.personId !== personId || intent.centavos !== centavos || intent.categoria !== categoria) {
+      const pedido = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+      intent = state.giftIntent = { personId, centavos, categoria, pedido };
+    }
+    state.giftAmount = centavos / 100;
+    const button = form.querySelector('[type=submit]');
+    button.disabled = intent.saving = true;
+    try {
+      const { lancamento } = await NibConta.gerarPix({ pedido: intent.pedido, categoria, centavos });
+      if (state.giftIntent !== intent || account()?.id !== personId) return;
+      state.history = null;
+      state.historyLoading = null;
+      state.historyError = '';
+      if (state.view === 'historico') show('historico', false, false);
+      if (state.view !== 'generosidade' || state.giftStep !== 'valor') return;
+      state.giftAmount = lancamento.amount;
+      state.giftCode = NibPix.brCode({ amount: lancamento.amount, txid: lancamento.txid });
+      intent.txid = lancamento.txid;
+      state.giftStep = 'pix';
+      show('generosidade', false, false);
+      content.querySelector('#gift-step-title').focus({preventScroll:true});
+    } catch (error) {
+      if (state.giftIntent === intent && account()?.id === personId && state.view === 'generosidade' && state.giftStep === 'valor') {
+        announce(error.message, 'warning');
+      }
+    } finally {
+      intent.saving = false;
+      button.disabled = false;
+      const currentButton = content.querySelector('#gift-form [type=submit]');
+      if (state.giftIntent === intent && currentButton) currentButton.disabled = false;
+    }
+  }
+  async function reportGiftPayment(action, txid, fromPix) {
+    const personId = account()?.id;
+    const intent = state.giftIntent;
+    if (!personId || action.disabled) return;
+    action.disabled = true;
+    try {
+      const { lancamento } = await NibConta.informarPix(txid);
+      if (account()?.id !== personId) return;
+      state.historyLoading = null;
+      if (state.history) state.history = state.history.map(item => item.txid === txid ? lancamento : item);
+      if (state.view === 'historico') show('historico', false, false);
+      if (fromPix && state.giftIntent === intent && state.view === 'generosidade' && state.giftStep === 'pix') {
+        state.giftStep = 'obrigado';
+        show('generosidade', false, false);
+        content.querySelector('#gift-step-title').focus({preventScroll:true});
+      }
+    } catch (error) {
+      if (account()?.id === personId && action.isConnected) announce(error.message, 'warning');
+    } finally {
+      action.disabled = false;
+    }
   }
   function giftFlow() {
     const step = state.giftStep || 'finalidade', m = state.member;
@@ -345,7 +420,7 @@
     const summary = () => `<div class="gift-summary"><span>${escape(giftLabel())}</span><strong>${money(state.giftAmount)}</strong></div>`;
     if (step === 'confirmar') return `${head}${title('Confira seus dados', 'Já preenchemos com o seu cadastro. Confira e toque em Gerar Pix.')}${summary()}<div class="gift-payer"><span class="profile-avatar" aria-hidden="true">${escape(m.first.charAt(0))}</span><div><span class="gift-payer-label">Contribuindo como</span><strong>${escape(m.full)}</strong><small>${escape(m.email)}</small></div><span class="gift-auto">Preenchido</span></div><label class="check gift-check"><input id="gift-receipt" type="checkbox" checked><span>Enviar o comprovante para ${escape(m.email)}</span></label><div class="form-actions gift-actions"><button type="button" class="action primary" data-gift-step="pix">Gerar Pix</button></div><p class="gift-foot">Dados errados? Atualize em <button type="button" class="auth-link" data-view="cadastro">Meu cadastro</button>.</p>`;
     if (step === 'pix') return `${head}${title('Pague no app do seu banco', 'Leia o QR Code ou copie o código e siga os passos abaixo.')}${summary()}<div class="pix-qr" id="pix-qr" role="img" aria-label="QR Code Pix de ${money(state.giftAmount)} para a Nova Igreja Batista"></div><label for="pix-code">Pix copia e cola</label><div class="pix-copy"><input id="pix-code" readonly value="${escape(state.giftCode)}"><button type="button" id="pix-copy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h10v10H9z M5 15V5h10"/></svg><span>Copiar</span></button></div><ol class="pix-howto" aria-label="Como pagar"><li><span>1</span><p>Abra o app do seu banco e escolha <b>Pix</b>.</p></li><li><span>2</span><p>Use <b>Ler QR Code</b> ou <b>Pix copia e cola</b>.</p></li><li><span>3</span><p>Confira o nome <b>Nova Igreja Batista</b> e confirme.</p></li></ol><div class="form-actions gift-actions"><button type="button" class="action primary" data-gift-step="obrigado">Já fiz o Pix</button></div><p class="gift-foot">Pix real, direto para a conta da igreja (CNPJ 40.518.758/0001-30). Seu banco já informa o seu nome.</p>`;
-    if (step === 'obrigado' && PUBLIC) return `${head}<div class="gift-thanks"><span class="gift-thanks-icon" aria-hidden="true">${tick}</span><h3 id="gift-step-title" tabindex="-1" class="gift-step-title">Obrigado pela sua generosidade!</h3><p>${escape(giftLabel())} de ${money(state.giftAmount)}. O Pix cai direto na conta da Nova Igreja Batista, e a tesouraria confere pelo extrato.</p><p class="note">O comprovante fica no app do seu banco.</p></div><div class="form-actions gift-actions"><button type="button" class="action primary" data-gift-step="finalidade" data-done="1">Fazer outra contribuição</button></div>`;
+    if (step === 'obrigado' && PUBLIC) return `${head}<div class="gift-thanks"><span class="gift-thanks-icon" aria-hidden="true">${tick}</span><h3 id="gift-step-title" tabindex="-1" class="gift-step-title">Obrigado pela sua generosidade!</h3><p>${escape(giftLabel())} de ${money(state.giftAmount)}. O Pix cai direto na conta da Nova Igreja Batista, e a tesouraria confere pelo extrato.</p><p class="note">O comprovante fica no app do seu banco.</p></div><div class="form-actions gift-actions">${state.giftIntent ? button('Ver minhas contribuições', 'historico', true) : ''}<button type="button" class="action${state.giftIntent ? '' : ' primary'}" data-gift-step="finalidade" data-done="1">Fazer outra contribuição</button></div>`;
     if (step === 'obrigado') return `${head}<div class="gift-thanks"><span class="gift-thanks-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><h3 id="gift-step-title" tabindex="-1" class="gift-step-title">Obrigado pela sua generosidade, ${escape(m.first)}!</h3><p>${escape(giftLabel())} de ${money(state.giftAmount)} registrado em Minhas contribuições como efetuado.</p>${state.giftReceipt === false ? '' : `<p class="note">O comprovante chega em ${escape(m.email)}.</p>`}</div><div class="form-actions gift-actions"><button type="button" class="action primary" data-view="historico">Ver minhas contribuições</button><button type="button" data-gift-step="finalidade" data-done="1">Fazer outra contribuição</button></div>`;
     if (step === 'finalidade') {
       const icons = {
@@ -1113,6 +1188,7 @@
     if (PUBLIC && record && view === 'membros' && !state.memLoading) { state.mem = null; state.memSel = null; state.memPrint = null; }
     if (record && focus && view !== state.view) viewHistory.push(state.view);
     state.view = (labels[view] || admin.labels[view]) ? view : 'inicio';
+    if (PUBLIC && record && state.view === 'historico') loadContributionHistory();
     root.dataset.view = state.view;
     document.getElementById('mobile-return').hidden = state.view === 'inicio' || (isManagement() && state.view === 'gestao') || (state.view === 'equipe' && !!publicTeamBar());
     const [eyebrow, title, description] = (isManagement() && admin.pageLabels(state.view)) || labels[state.view];
@@ -1276,10 +1352,16 @@
     if (action.dataset.openUrl) { window.open(action.dataset.openUrl, '_blank', 'noopener'); return; }
     if (action.dataset.cellDay !== undefined) { state.cellDay = action.dataset.cellDay; show('celulas', false, false); const b = content.querySelector('[data-cell-day="' + state.cellDay + '"]'); if (b) b.focus({preventScroll:true}); return; }
     if (action.dataset.historyYear) { state.historyYear = action.dataset.historyYear; show('historico', false, false); content.querySelector('[data-history-year="' + state.historyYear + '"]').focus({preventScroll:true}); return; }
+    if (action.hasAttribute('data-retry-contributions')) { loadContributionHistory(); show('historico', false, false); return; }
+    if (PUBLIC && action.dataset.reportGift) { reportGiftPayment(action, action.dataset.reportGift, false); return; }
+    if (PUBLIC && action.dataset.giftStep === 'obrigado' && state.giftIntent?.txid) {
+      reportGiftPayment(action, state.giftIntent.txid, true); return;
+    }
+    if (PUBLIC && action.dataset.done && action.dataset.giftStep) state.giftIntent = null;
     if (action.dataset.giftStep) { state.giftStep = action.dataset.giftStep; if (!PUBLIC && state.giftStep === 'obrigado' && state.giftAmount && state.giftLogged !== state.giftCode) { state.giftLogged = state.giftCode; const txid = 'E2E' + Date.now().toString().slice(-9); state.history.push({ day: NibDaily.dayKey(new Date()), type: state.gift, amount: state.giftAmount, status: 'pending', app: true, txid }); admin.addAppPix({ day: NibDaily.dayKey(new Date()), type: state.gift, amount: state.giftAmount, txid }); } if (action.dataset.done) state.giftAmount = null; if (state.giftStep === 'pix') { if (content.querySelector('#gift-receipt')) state.giftReceipt = content.querySelector('#gift-receipt').checked; state.giftCode = NibPix.brCode({ amount: state.giftAmount, description: ({'Dízimo':'Dizimo','Oferta':'Oferta','Campanha':'Campanha Obra do Templo'})[state.gift], txid: ({'Dízimo':'DIZ','Oferta':'OFE','Campanha':'OBRA'})[state.gift] + NibDaily.dayKey(new Date()).replace(/-/g,'') + Math.random().toString(36).slice(2,8) }); } show('generosidade', false, false); const t = content.querySelector('#gift-step-title'); if (t) t.focus({preventScroll:true});  return; }
     if (action.id === 'church-pix-copy') { const label = action.querySelector('span'); const done = () => { label.textContent = 'Código copiado!'; action.classList.add('is-copied'); announce('Código Pix da igreja copiado. Cole no app do seu banco e informe o valor.','success',false); setTimeout(() => { label.textContent = 'Copiar código Pix'; action.classList.remove('is-copied'); }, 2200); }; if (navigator.clipboard) navigator.clipboard.writeText(NibPix.brCode()).then(done, done); else done(); return; }
     if (action.id === 'pix-copy') { const code = content.querySelector('#pix-code').value; const ok = () => { action.querySelector('span').textContent = 'Copiado'; announce('Código Pix copiado. Cole no app do seu banco.','success',false); }; if (navigator.clipboard) navigator.clipboard.writeText(code).then(ok, ok); else ok(); return; }
-    if (action.dataset.gift) { state.gift = action.dataset.gift; state.giftStep = 'finalidade'; show('generosidade', false, false); content.querySelector('[data-gift="' + state.gift + '"]').focus({preventScroll:true}); return; }
+    if (action.dataset.gift) { if (state.gift !== action.dataset.gift) state.giftIntent = null; state.gift = action.dataset.gift; state.giftStep = 'finalidade'; show('generosidade', false, false); content.querySelector('[data-gift="' + state.gift + '"]').focus({preventScroll:true}); return; }
   });
   root.addEventListener('submit', event => {
     event.preventDefault();
@@ -1317,6 +1399,7 @@
     if (form.id === 'gift-form') {
       const amount = Number(String(values.get('amount')).replace(',','.'));
       if (!(amount >= 1 && amount <= 1000000)) return announce('Informe um valor a partir de R$ 1,00.','warning');
+      if (PUBLIC && account()) { saveGiftPix(form, Math.round(amount * 100)); return; }
       state.giftAmount = Math.round(amount*100)/100; state.giftStep = 'confirmar';
       if (PUBLIC) { state.giftStep = 'pix'; state.giftCode = NibPix.brCode({ amount: state.giftAmount, txid: ({'Dízimo':'DIZ','Oferta':'OFE','Campanha':'OBRA'})[state.gift] + NibDaily.dayKey(new Date()).replace(/-/g,'') + Math.random().toString(36).slice(2,8) }); }
       show('generosidade', false, false); content.querySelector('#gift-step-title').focus({preventScroll:true}); return;
@@ -1728,6 +1811,17 @@
   }
   function applyAccount() {
     root.classList.toggle('has-account', !!account());
+    const personId = account()?.id ?? null;
+    if (state.giftPersonId !== personId) {
+      state.giftPersonId = personId;
+      state.giftIntent = null;
+      state.giftAmount = null;
+      state.giftCode = '';
+      state.giftStep = 'finalidade';
+      state.history = null;
+      state.historyLoading = null;
+      state.historyError = '';
+    }
     const who = account() ? account().id + '-' + account().papel : '';
     refreshNotices();
     if (state.accountKey !== who) { state.accountKey = who; state.push = null; if (who) pushRefresh().then(refreshNotices); state.team = null; state.regs = null; state.prayers = []; state.prayersLoaded = false; if (who) loadPrayers().then(() => { if (state.view === 'inicio') show('inicio', false, false); }); }

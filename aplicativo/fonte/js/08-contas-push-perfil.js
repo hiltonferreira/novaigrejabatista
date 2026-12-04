@@ -35,6 +35,17 @@
   }
   function applyAccount() {
     root.classList.toggle('has-account', !!account());
+    const personId = account()?.id ?? null;
+    if (state.giftPersonId !== personId) {
+      state.giftPersonId = personId;
+      state.giftIntent = null;
+      state.giftAmount = null;
+      state.giftCode = '';
+      state.giftStep = 'finalidade';
+      state.history = null;
+      state.historyLoading = null;
+      state.historyError = '';
+    }
     const who = account() ? account().id + '-' + account().papel : '';
     refreshNotices();
     if (state.accountKey !== who) { state.accountKey = who; state.push = null; if (who) pushRefresh().then(refreshNotices); state.team = null; state.regs = null; state.prayers = []; state.prayersLoaded = false; if (who) loadPrayers().then(() => { if (state.view === 'inicio') show('inicio', false, false); }); }
