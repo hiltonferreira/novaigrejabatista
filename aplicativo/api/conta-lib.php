@@ -33,7 +33,7 @@ function nib_db(): PDO {
   return $db;
 }
 // Cria as tabelas na primeira vez (e só acrescenta o que faltar nas próximas versões).
-const NIB_MIGRACAO = 17;
+const NIB_MIGRACAO = 18;
 function nib_migrar(PDO $db): void {
   $db->exec("CREATE TABLE IF NOT EXISTS nib_versao (v INT NOT NULL) ENGINE=InnoDB");
   $v = (int)($db->query('SELECT MAX(v) FROM nib_versao')->fetchColumn() ?: 0);
@@ -196,6 +196,17 @@ function nib_migrar_passos(PDO $db, int $v): void {
       CONSTRAINT fk_contrib_pessoa FOREIGN KEY (pessoa_id) REFERENCES nib_pessoas(id) ON DELETE SET NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     $db->exec('INSERT INTO nib_versao (v) VALUES (17)');
+  }
+  if ($v < 18) {
+    $db->exec("CREATE TABLE IF NOT EXISTS nib_comprovantes_contribuicao (
+      contribuicao_id BIGINT UNSIGNED PRIMARY KEY,
+      mime VARCHAR(16) CHARACTER SET ascii NOT NULL,
+      arquivo MEDIUMBLOB NOT NULL,
+      versao CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+      enviado_em DATETIME NOT NULL,
+      CONSTRAINT fk_comp_contribuicao FOREIGN KEY (contribuicao_id) REFERENCES nib_contribuicoes(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $db->exec('INSERT INTO nib_versao (v) VALUES (18)');
   }
 }
 // Endereço da foto de perfil (vazio sem foto). Só quem entrou na conta consegue abrir.

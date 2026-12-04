@@ -11,6 +11,7 @@ function nib_contribuicao_publica(array $r): array {
     'status' => $r['confirmado_em'] !== null ? 'ok' : ($r['informado_em'] !== null ? 'reported' : 'pending'),
     'app' => true,
     'txid' => $r['txid'],
+    'comprovante' => (bool)($r['comprovante'] ?? false),
   ];
 }
 
@@ -24,8 +25,9 @@ try {
   $pessoa = (int)$eu['id'];
 
   if ($metodo === 'GET' && $acao === 'lista') {
-    $q = $db->prepare('SELECT txid, categoria, centavos, criado_em, informado_em, confirmado_em FROM nib_contribuicoes
-      WHERE pessoa_id = ? ORDER BY criado_em DESC, id DESC');
+    $q = $db->prepare('SELECT c.txid, c.categoria, c.centavos, c.criado_em, c.informado_em, c.confirmado_em,
+        EXISTS(SELECT 1 FROM nib_comprovantes_contribuicao a WHERE a.contribuicao_id = c.id) AS comprovante
+      FROM nib_contribuicoes c WHERE c.pessoa_id = ? ORDER BY c.criado_em DESC, c.id DESC');
     $q->execute([$pessoa]);
     nib_json(200, ['ok' => true, 'lancamentos' => array_map('nib_contribuicao_publica', $q->fetchAll())]);
   }
@@ -57,10 +59,12 @@ try {
 
   if ($metodo === 'POST' && $acao === 'informar-pagamento') {
     $txid = nib_corpo()['txid'] ?? '';
-    if (!is_string($txid) || !preg_match('/\A[A-Z0-9]{23,24}\z/', $txid)) nib_erro('Referência Pix inválida.');
+    if (!is_string($txid) || !preg_match('/\A[A-Z0-9]{1,25}\z/', $txid)) nib_erro('Referência Pix inválida.');
     $q = $db->prepare('UPDATE nib_contribuicoes SET informado_em = COALESCE(informado_em, ?) WHERE pessoa_id = ? AND txid = ?');
     $q->execute([nib_agora(), $pessoa, $txid]);
-    $q = $db->prepare('SELECT txid, categoria, centavos, criado_em, informado_em, confirmado_em FROM nib_contribuicoes WHERE pessoa_id = ? AND txid = ?');
+    $q = $db->prepare('SELECT c.txid, c.categoria, c.centavos, c.criado_em, c.informado_em, c.confirmado_em,
+        EXISTS(SELECT 1 FROM nib_comprovantes_contribuicao a WHERE a.contribuicao_id = c.id) AS comprovante
+      FROM nib_contribuicoes c WHERE c.pessoa_id = ? AND c.txid = ?');
     $q->execute([$pessoa, $txid]);
     $r = $q->fetch();
     if (!$r) nib_erro('Lançamento não encontrado.', 404);

@@ -20,11 +20,17 @@ final class Cliente {
   private string $jar;
   public function __construct(private string $base) { $this->jar = tempnam(sys_get_temp_dir(), 'nibjar'); }
   public function pedir(string $arquivo, string $acao, ?array $corpo = null, array $cab = ['X-Nib: 1']): array {
-    $ch = curl_init($this->base . '/' . $arquivo . '.php?acao=' . $acao);
-    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_COOKIEJAR => $this->jar, CURLOPT_COOKIEFILE => $this->jar, CURLOPT_HTTPHEADER => array_merge($cab, ['Content-Type: application/json'])]);
-    if ($corpo !== null) { curl_setopt($ch, CURLOPT_POST, true); curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($corpo)); }
-    $txt = (string)curl_exec($ch); $st = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
+    [$st, $txt] = $this->requisicao($arquivo, $acao, $corpo, $cab);
     return [$st, json_decode($txt, true) ?: []];
+  }
+  public function requisicao(string $arquivo, string $acao, ?array $corpo = null, array $cab = ['X-Nib: 1']): array {
+    $ch = curl_init($this->base . '/' . $arquivo . '.php?acao=' . $acao);
+    $multipart = ($corpo['comprovante'] ?? null) instanceof CURLFile;
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_COOKIEJAR => $this->jar, CURLOPT_COOKIEFILE => $this->jar,
+      CURLOPT_HTTPHEADER => $multipart ? $cab : array_merge($cab, ['Content-Type: application/json'])]);
+    if ($corpo !== null) { curl_setopt($ch, CURLOPT_POST, true); curl_setopt($ch, CURLOPT_POSTFIELDS, $multipart ? $corpo : json_encode($corpo)); }
+    $txt = (string)curl_exec($ch); $st = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
+    return [$st, $txt];
   }
   public function conta(string $acao, ?array $corpo = null): array { return $this->pedir('conta', $acao, $corpo); }
 }
@@ -102,6 +108,42 @@ confere('outra conta não pode informar o pagamento (404)', $st === 404);
 confere('membro indica Pix realizado sem confirmar recebimento', $st === 200 && ($r['lancamento']['status'] ?? '') === 'reported');
 [$st, $r] = $a->pedir('contribuicoes', 'informar-pagamento', ['txid' => $txid]);
 confere('repetir a informação mantém o mesmo Pix', $st === 200 && ($r['lancamento']['status'] ?? '') === 'reported' && ($r['lancamento']['txid'] ?? '') === $txid);
+
+echo "# Comprovantes de contribuição\n";
+$png = tempnam(sys_get_temp_dir(), 'nib-comp');
+$im = imagecreatetruecolor(700, 2600);
+imagestring($im, 5, 25, 30, 'PIX FICTICIO - TESTE', imagecolorallocate($im, 255, 255, 255));
+imagepng($im, $png);
+$upload = ['txid' => $txid, 'comprovante' => new CURLFile($png, 'image/png', 'pix-teste.png')];
+$apiComp = 'comprovantes-contribuicao';
+[$st] = $b->pedir($apiComp, 'enviar', $upload);
+confere('outra conta não anexa comprovante ao lançamento (404)', $st === 404);
+[$st] = $a->pedir($apiComp, 'enviar', $upload);
+confere('titular anexa comprovante (200)', $st === 200);
+[$st, $bytes] = $a->requisicao($apiComp, 'arquivo&txid=' . $txid);
+$dim = @getimagesizefromstring($bytes);
+confere('imagem é convertida para WebP e reduzida a 2400 pixels', $st === 200 && $dim && $dim[1] === 2400 && $dim['mime'] === 'image/webp');
+[$st] = $b->requisicao($apiComp, 'arquivo&txid=' . $txid);
+confere('arquivo privado para outras contas (404)', $st === 404);
+[$st] = $b->pedir($apiComp, 'fila');
+confere('membro não acessa a fila da tesouraria (403)', $st === 403);
+$idTesouraria = (int)$db->query("SELECT id FROM nib_pessoas WHERE email = 'bruno@teste.local'")->fetchColumn();
+$db->exec("UPDATE nib_pessoas SET papel = 'tesouraria', papeis = 'tesouraria' WHERE id = $idTesouraria");
+[$st, $r] = $b->pedir($apiComp, 'fila');
+$versao = $r['fila'][0]['versao'] ?? '';
+confere('tesouraria vê só o lançamento aguardando conferência', $st === 200 && count($r['fila'] ?? []) === 1 && ($r['fila'][0]['txid'] ?? '') === $txid && strlen($versao) === 64);
+[$st] = $a->pedir($apiComp, 'confirmar', ['txid' => $txid, 'versao' => $versao]);
+confere('titular não confirma seu próprio Pix (403)', $st === 403);
+[$st] = $b->pedir($apiComp, 'confirmar', ['txid' => $txid, 'versao' => str_repeat('0', 64)]);
+confere('tesouraria precisa conferir a versão atual do comprovante (409)', $st === 409);
+[$st] = $b->pedir($apiComp, 'confirmar', ['txid' => $txid, 'versao' => $versao]);
+confere('tesouraria confirma o recebimento (200)', $st === 200);
+[$st, $r] = $a2->pedir('contribuicoes', 'lista');
+confere('histórico do titular mostra comprovante e confirmação', $st === 200 && ($r['lancamentos'][0]['status'] ?? '') === 'ok' && ($r['lancamentos'][0]['comprovante'] ?? false));
+[$st] = $a->pedir($apiComp, 'enviar', $upload);
+confere('comprovante confirmado não pode ser substituído (409)', $st === 409);
+unlink($png);
+$db->exec("UPDATE nib_pessoas SET papel = 'membro', papeis = 'membro' WHERE id = $idTesouraria");
 
 echo "# Permissões por perfil\n";
 [$st] = $a->conta('membros'); confere('membro não vê a lista de membros (403)', $st === 403, "status $st");

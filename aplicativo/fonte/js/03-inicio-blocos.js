@@ -20,6 +20,80 @@
   const shortDate = key => new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Porto_Velho',day:'2-digit',month:'short'}).format(new Date(key+'T12:00:00-04:00')).replace('.','');
   const yearItems = year => state.history.filter(x => x.day.startsWith(year)).sort((a, b) => b.day.localeCompare(a.day));
   const historyTotal = items => items.reduce((total, item) => total + Math.round(item.amount * 100), 0) / 100;
+  const receiptUrl = (txid, version = '') => `api/comprovantes-contribuicao.php?acao=arquivo&txid=${encodeURIComponent(txid)}${version ? '&versao=' + encodeURIComponent(version) : ''}`;
+  function contributionReceipt(item) {
+    if (!PUBLIC) return '';
+    const link = item.comprovante ? `<a href="${receiptUrl(item.txid)}" download>Baixar comprovante</a>` : '';
+    if (item.status === 'ok') return link;
+    return `<div class="history-receipt">${link}<details><summary>${item.comprovante ? 'Substituir comprovante' : 'Anexar comprovante'}</summary>
+      <form data-contribution-receipt><input type="hidden" name="txid" value="${escape(item.txid)}">
+        <label>Comprovante em imagem ou PDF, até 5 MB<input type="file" name="comprovante" accept="image/jpeg,image/png,image/webp,application/pdf" required></label>
+        <button type="submit" class="action">Enviar comprovante</button>
+      </form>
+    </details></div>`;
+  }
+  function contributionReceiptsReview() {
+    if (!PUBLIC || !NibConta.papeisReais().includes('tesouraria')) return '';
+    const review = state.contributionReview;
+    const rows = review?.fila?.map(item => `<li><p><strong>${escape(item.nome)}</strong><br>${escape(item.categoria)} · ${money(item.amount)} · ${escape(shortDate(item.day))}<br>Referência Pix ${escape(item.txid)}</p>
+      <a href="${receiptUrl(item.txid, item.versao)}" download>Baixar comprovante</a>
+      <button type="button" class="action" data-confirm-contribution="${escape(item.txid)}" data-receipt-version="${escape(item.versao)}">Confirmar recebimento</button>
+    </li>`).join('');
+    return `<section class="box history-how"><h2>Comprovantes para conferência</h2>
+      <button type="button" class="action" data-review-contributions ${review?.loading ? 'disabled' : ''}>${review ? 'Atualizar lista' : 'Ver comprovantes'}</button>
+      ${review?.loading ? '<p role="status">Carregando…</p>' : ''}
+      ${review?.error ? `<p role="status">${escape(review.error)}</p>` : ''}
+      ${review?.fila ? rows ? `<ul>${rows}</ul>` : '<p>Nenhum comprovante aguardando conferência.</p>' : ''}
+    </section>`;
+  }
+  async function loadContributionReceipts() {
+    const review = { loading: true };
+    state.contributionReview = review;
+    show('historico', false, false);
+    try {
+      review.fila = (await NibConta.comprovantesPendentes()).fila;
+    } catch (error) {
+      review.error = error.message;
+    } finally {
+      review.loading = false;
+      if (state.contributionReview === review && state.view === 'historico') show('historico', false, false);
+    }
+  }
+  async function submitContributionReceipt(form, data) {
+    const personId = account()?.id;
+    const button = form.querySelector('[type=submit]');
+    if (!personId || button.disabled) return;
+    button.disabled = true;
+    try {
+      await NibConta.enviarComprovante(data);
+      if (account()?.id !== personId) return;
+      state.historyLoading = null;
+      state.history = null;
+      state.historyError = '';
+      if (state.view !== 'historico') return;
+      await loadContributionHistory();
+      if (account()?.id === personId && state.view === 'historico') announce('Comprovante enviado para conferência.', 'success');
+    } catch (error) {
+      if (account()?.id === personId && form.isConnected) announce(error.message, 'warning');
+    } finally {
+      button.disabled = false;
+    }
+  }
+  async function confirmContributionReceipt(button) {
+    if (!window.confirm('Você conferiu este comprovante e confirmou o recebimento no extrato da igreja?')) return;
+    const review = state.contributionReview;
+    button.disabled = true;
+    try {
+      await NibConta.confirmarComprovante({ txid: button.dataset.confirmContribution, versao: button.dataset.receiptVersion });
+      if (state.contributionReview !== review || state.view !== 'historico') return;
+      await loadContributionReceipts();
+      if (state.view === 'historico') announce('Recebimento confirmado.', 'success');
+    } catch (error) {
+      if (button.isConnected) announce(error.message, 'warning');
+    } finally {
+      button.disabled = false;
+    }
+  }
   async function loadContributionHistory() {
     const personId = account()?.id;
     if (!personId || state.historyLoading) return;
@@ -60,8 +134,8 @@
     }).join('');
     const months = []; for (const x of items) { const m = x.day.slice(0,7); let g = months.find(g => g.m === m); if (!g) months.push(g = { m, list: [] }); g.list.push(x); }
     const monthName = m => new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Porto_Velho',month:'long'}).format(new Date(m+'-15T12:00:00-04:00'));
-    const rows = months.map(g => `<li class="history-month"><h3>${escape(monthName(g.m))}</h3><ul>${g.list.map(x => `<li><span class="admin-when"><small>${escape(monthShort(x.day))}</small><strong>${x.day.slice(8)}</strong></span><span class="history-what"><b>${escape(typeLabel(x.type))}</b><small><span class="history-status${x.status === 'ok' ? '' : ' is-pending'}">${({ok:'Confirmado',reported:'Realizado por você',pending:'Aguardando confirmação'})[x.status]}</span> · Pix${x.app ? ' pelo app' : ''}</small>${PUBLIC && x.txid ? `<small>Referência Pix ${escape(x.txid)}</small>` : ''}${PUBLIC && x.status === 'pending' ? `<button type="button" class="auth-link" data-report-gift="${escape(x.txid)}">Já fiz o Pix</button>` : ''}</span><strong class="history-amount">${money(x.amount)}</strong></li>`).join('')}</ul></li>`).join('');
-    return `<div class="history-years" role="group" aria-label="Ano" data-seg="anos">${chips}</div><div class="history-layout"><section class="box history-summary" aria-labelledby="history-total-title"><span class="label">TOTAL CONFIRMADO DE ${year}</span><h2 id="history-total-title" class="history-total">${money(historyTotal(ok))}</h2><p class="history-total-note">${ok.length} ${ok.length === 1 ? 'contribuição confirmada' : 'contribuições confirmadas'}.</p><dl class="bank-details history-parts">${parts}</dl>${button('Contribuir agora','generosidade',true)}</section><section class="box history-list" aria-labelledby="history-list-title"><h2 id="history-list-title">Lançamentos</h2>${rows ? `<ul class="history-months">${rows}</ul>` : '<p class="gift-intro">Nenhuma contribuição neste ano.</p>'}</section></div><section class="box history-how"><h2>Como o histórico funciona</h2><p>Depois de pagar no banco, toque em Já fiz o Pix. A contribuição entra no total do ano após a conferência da tesouraria.</p>${PUBLIC ? '' : '<p class="note">Demonstração com dados fictícios.</p>'}</section>`;
+    const rows = months.map(g => `<li class="history-month"><h3>${escape(monthName(g.m))}</h3><ul>${g.list.map(x => `<li><span class="admin-when"><small>${escape(monthShort(x.day))}</small><strong>${x.day.slice(8)}</strong></span><span class="history-what"><b>${escape(typeLabel(x.type))}</b><small><span class="history-status${x.status === 'ok' ? '' : ' is-pending'}">${({ok:'Confirmado',reported:'Realizado por você',pending:'Aguardando confirmação'})[x.status]}</span> · Pix${x.app ? ' pelo app' : ''}</small>${PUBLIC && x.txid ? `<small>Referência Pix ${escape(x.txid)}</small>` : ''}${PUBLIC && x.status === 'pending' ? `<button type="button" class="auth-link" data-report-gift="${escape(x.txid)}">Já fiz o Pix</button>` : ''}</span><strong class="history-amount">${money(x.amount)}</strong>${contributionReceipt(x)}</li>`).join('')}</ul></li>`).join('');
+    return `<div class="history-years" role="group" aria-label="Ano" data-seg="anos">${chips}</div><div class="history-layout"><section class="box history-summary" aria-labelledby="history-total-title"><span class="label">TOTAL CONFIRMADO DE ${year}</span><h2 id="history-total-title" class="history-total">${money(historyTotal(ok))}</h2><p class="history-total-note">${ok.length} ${ok.length === 1 ? 'contribuição confirmada' : 'contribuições confirmadas'}.</p><dl class="bank-details history-parts">${parts}</dl>${button('Contribuir agora','generosidade',true)}</section><section class="box history-list" aria-labelledby="history-list-title"><h2 id="history-list-title">Lançamentos</h2>${rows ? `<ul class="history-months">${rows}</ul>` : '<p class="gift-intro">Nenhuma contribuição neste ano.</p>'}</section></div><section class="box history-how"><h2>Como o histórico funciona</h2><p>Depois de pagar no banco, toque em Já fiz o Pix. A contribuição entra no total do ano após a conferência da tesouraria.</p>${PUBLIC ? '' : '<p class="note">Demonstração com dados fictícios.</p>'}</section>${contributionReceiptsReview()}`;
   }
   function giftBack() {
     const prev = ({valor:'finalidade', confirmar:'valor', pix: PUBLIC ? 'valor' : 'confirmar'})[state.giftStep || 'finalidade'];

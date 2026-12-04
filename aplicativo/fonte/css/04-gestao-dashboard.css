@@ -143,11 +143,15 @@
 #nib-proposta .history-list h2{margin-bottom:6px}
 #nib-proposta .history-months,#nib-proposta .history-months ul{list-style:none;margin:0;padding:0}
 #nib-proposta .history-month h3{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#536176;margin:18px 0 6px}
-#nib-proposta .history-month ul>li{display:flex;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid #e6ebf1}
+#nib-proposta .history-month ul>li{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid #e6ebf1}
 #nib-proposta .history-month:last-child ul>li:last-child{border-bottom:0;padding-bottom:0}
 #nib-proposta .history-what{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 #nib-proposta .history-what small{font-size:12.5px;color:#536176}
 #nib-proposta .history-amount{font-size:15px;white-space:nowrap}
+#nib-proposta .history-receipt{flex:0 0 100%;min-width:0;font-size:14px}
+#nib-proposta .history-receipt summary{cursor:pointer;text-decoration:underline}
+#nib-proposta .history-receipt form{display:grid;gap:8px;margin-top:8px}
+#nib-proposta .history-receipt input[type=file]{display:block;max-width:100%;margin:6px 0}
 #nib-proposta .history-status{color:#24674e;font-weight:600}
 #nib-proposta .history-status.is-pending{color:#9a5a12}
 #nib-proposta .history-how{margin-top:24px}
