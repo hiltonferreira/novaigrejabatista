@@ -324,15 +324,15 @@
   }
   function historyPeek() {
     if (state.history === null) return `<section class="box history-peek"><h2>Minhas contribuições</h2>${button('Ver histórico','historico')}</section>`;
-    const year = NibDaily.dayKey(new Date()).slice(0,4), items = yearItems(year).filter(item => item.status === 'ok'), last = items[0];
-    return `<section class="box history-peek" aria-labelledby="history-peek-title"><div class="history-peek-text"><span class="label">MINHAS CONTRIBUIÇÕES</span><h2 id="history-peek-title">${items.length ? `Em ${year} você fez ${items.length} ${items.length === 1 ? 'contribuição' : 'contribuições'}` : `Suas contribuições de ${year}`}</h2>${last ? `<p>Última: ${escape(typeLabel(last.type))} em ${escape(shortDate(last.day))} · efetuado.</p>` : '<p>Nenhuma contribuição registrada neste ano.</p>'}</div>${button('Ver histórico','historico')}</section>`;
+    const year = NibDaily.dayKey(new Date()).slice(0,4), items = yearItems(year), last = items[0];
+    return `<section class="box history-peek" aria-labelledby="history-peek-title"><div class="history-peek-text"><span class="label">MINHAS CONTRIBUIÇÕES</span><h2 id="history-peek-title">${items.length ? `Em ${year} você fez ${items.length} ${items.length === 1 ? 'contribuição' : 'contribuições'}` : `Suas contribuições de ${year}`}</h2>${last ? `<p>Última: ${escape(typeLabel(last.type))} em ${escape(shortDate(last.day))}.</p>` : '<p>Nenhuma contribuição registrada neste ano.</p>'}</div>${button('Ver histórico','historico')}</section>`;
   }
   function historyPage() {
     if (state.history === null) {
       if (!state.historyError) loadContributionHistory();
       return `<section class="box history-summary"><p role="status">${state.historyError ? escape(state.historyError) : 'Carregando suas contribuições…'}</p>${state.historyError ? '<button type="button" class="action" data-retry-contributions>Tentar novamente</button>' : ''}</section>`;
     }
-    if (state.giftStep === 'obrigado') { state.giftStep = 'finalidade'; state.giftAmount = null; }
+    if (state.giftStep === 'obrigado') { state.giftStep = 'finalidade'; state.giftAmount = null; state.giftIntent = null; }
     const currentYear = NibDaily.dayKey(new Date()).slice(0,4);
     const years = [...new Set([currentYear, ...state.history.map(x => x.day.slice(0,4))])].sort().reverse();
     if (!years.includes(state.historyYear)) state.historyYear = years[0] || NibDaily.dayKey(new Date()).slice(0,4);
