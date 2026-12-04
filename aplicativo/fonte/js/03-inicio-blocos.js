@@ -19,22 +19,33 @@
   const typeLabel = t => t === 'Campanha' ? 'Obra do templo' : t;
   const shortDate = key => new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Porto_Velho',day:'2-digit',month:'short'}).format(new Date(key+'T12:00:00-04:00')).replace('.','');
   const yearItems = year => state.history.filter(x => x.day.startsWith(year)).sort((a, b) => b.day.localeCompare(a.day));
-  const sum = list => list.reduce((t, x) => t + x.amount, 0);
+  const historyTotal = items => items.reduce((total, item) => total + Math.round(item.amount * 100), 0) / 100;
   function historyPeek() {
-    const year = NibDaily.dayKey(new Date()).slice(0,4), items = yearItems(year), last = items[0];
+    if (state.history === null) return `<section class="box history-peek"><h2>Minhas contribuições</h2>${button('Ver histórico','historico')}</section>`;
+    const year = NibDaily.dayKey(new Date()).slice(0,4), items = yearItems(year).filter(item => item.status === 'ok'), last = items[0];
     return `<section class="box history-peek" aria-labelledby="history-peek-title"><div class="history-peek-text"><span class="label">MINHAS CONTRIBUIÇÕES</span><h2 id="history-peek-title">${items.length ? `Em ${year} você fez ${items.length} ${items.length === 1 ? 'contribuição' : 'contribuições'}` : `Suas contribuições de ${year}`}</h2>${last ? `<p>Última: ${escape(typeLabel(last.type))} em ${escape(shortDate(last.day))} · efetuado.</p>` : '<p>Nenhuma contribuição registrada neste ano.</p>'}</div>${button('Ver histórico','historico')}</section>`;
   }
   function historyPage() {
+    if (state.history === null) return `<section class="box history-summary" aria-labelledby="history-total-title">
+      <span class="label">TOTAL DO ANO</span>
+      <h2 id="history-total-title" class="history-total">Indisponível</h2>
+      <p class="history-total-note">O histórico ficará disponível quando os registros da tesouraria forem integrados ao app.</p>
+      ${button('Voltar para Generosidade','generosidade')}
+    </section>`;
     if (state.giftStep === 'obrigado') { state.giftStep = 'finalidade'; state.giftAmount = null; }
-    const years = [...new Set(state.history.map(x => x.day.slice(0,4)))].sort().reverse();
+    const currentYear = NibDaily.dayKey(new Date()).slice(0,4);
+    const years = [...new Set([currentYear, ...state.history.map(x => x.day.slice(0,4))])].sort().reverse();
     if (!years.includes(state.historyYear)) state.historyYear = years[0] || NibDaily.dayKey(new Date()).slice(0,4);
-    const year = state.historyYear, items = yearItems(year), ok = items.filter(x => x.status === 'ok'), pending = items.filter(x => x.status !== 'ok');
+    const year = state.historyYear, items = yearItems(year), ok = items.filter(x => x.status === 'ok');
     const chips = years.map(y => `<button type="button" class="history-year${y === year ? ' is-active' : ''}" data-history-year="${y}" aria-pressed="${y === year}">${y}</button>`).join('');
-    const parts = ['Dízimo','Oferta','Campanha'].map(t => { const n = items.filter(x => x.type === t).length; return `<div><dt>${escape(typeLabel(t) === t ? t + 's' : typeLabel(t))}</dt><dd>${n}</dd></div>`; }).join('');
+    const parts = ['Dízimo','Oferta','Campanha'].map(type => {
+      const total = historyTotal(ok.filter(item => item.type === type));
+      return `<div><dt>${escape(typeLabel(type))}</dt><dd>${money(total)}</dd></div>`;
+    }).join('');
     const months = []; for (const x of items) { const m = x.day.slice(0,7); let g = months.find(g => g.m === m); if (!g) months.push(g = { m, list: [] }); g.list.push(x); }
     const monthName = m => new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Porto_Velho',month:'long'}).format(new Date(m+'-15T12:00:00-04:00'));
-    const rows = months.map(g => `<li class="history-month"><h3>${escape(monthName(g.m))}</h3><ul>${g.list.map(x => `<li><span class="admin-when"><small>${escape(monthShort(x.day))}</small><strong>${x.day.slice(8)}</strong></span><span class="history-what"><b>${escape(typeLabel(x.type))}</b><small><span class="history-status">Efetuado</span> · Pix${x.app ? ' pelo app' : ''}</small></span></li>`).join('')}</ul></li>`).join('');
-    return `<div class="history-years" role="group" aria-label="Ano" data-seg="anos">${chips}</div><div class="history-layout"><section class="box history-summary" aria-labelledby="history-total-title"><span class="label">RESUMO DE ${year}</span><h2 id="history-total-title" class="history-total">${items.length} ${items.length === 1 ? 'contribuição' : 'contribuições'}</h2><p class="history-total-note">Obrigado por semear na obra de Deus.</p><dl class="bank-details history-parts">${parts}</dl>${button('Contribuir agora','generosidade',true)}</section><section class="box history-list" aria-labelledby="history-list-title"><h2 id="history-list-title">Lançamentos</h2>${rows ? `<ul class="history-months">${rows}</ul>` : '<p class="gift-intro">Nenhuma contribuição neste ano.</p>'}</section></div><section class="box history-how"><h2>Como o histórico funciona</h2><p>Cada contribuição aparece como <b>Efetuado</b>, sem valores. O Pix feito direto no app do banco aparece depois que a tesouraria confere o extrato da igreja.</p><p class="note">Demonstração com dados fictícios. Os valores ficam só com a tesouraria e a liderança pastoral.</p></section>`;
+    const rows = months.map(g => `<li class="history-month"><h3>${escape(monthName(g.m))}</h3><ul>${g.list.map(x => `<li><span class="admin-when"><small>${escape(monthShort(x.day))}</small><strong>${x.day.slice(8)}</strong></span><span class="history-what"><b>${escape(typeLabel(x.type))}</b><small><span class="history-status${x.status === 'ok' ? '' : ' is-pending'}">${x.status === 'ok' ? 'Efetuado' : 'Em conferência'}</span> · Pix${x.app ? ' pelo app' : ''}</small></span><strong class="history-amount">${money(x.amount)}</strong></li>`).join('')}</ul></li>`).join('');
+    return `<div class="history-years" role="group" aria-label="Ano" data-seg="anos">${chips}</div><div class="history-layout"><section class="box history-summary" aria-labelledby="history-total-title"><span class="label">TOTAL CONFIRMADO DE ${year}</span><h2 id="history-total-title" class="history-total">${money(historyTotal(ok))}</h2><p class="history-total-note">${ok.length} ${ok.length === 1 ? 'contribuição confirmada' : 'contribuições confirmadas'}.</p><dl class="bank-details history-parts">${parts}</dl>${button('Contribuir agora','generosidade',true)}</section><section class="box history-list" aria-labelledby="history-list-title"><h2 id="history-list-title">Lançamentos</h2>${rows ? `<ul class="history-months">${rows}</ul>` : '<p class="gift-intro">Nenhuma contribuição neste ano.</p>'}</section></div><section class="box history-how"><h2>Como o histórico funciona</h2><p>Lançamentos em conferência aparecem na lista. O total do ano considera apenas contribuições confirmadas.</p><p class="note">Demonstração com dados fictícios.</p></section>`;
   }
   function giftBack() {
     const prev = ({valor:'finalidade', confirmar:'valor', pix: PUBLIC ? 'valor' : 'confirmar'})[state.giftStep || 'finalidade'];
